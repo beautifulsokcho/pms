@@ -164,6 +164,29 @@ function ownRoom_(h, room) { return (CTX_.rooms || []).some(function (o) { retur
 function roomOk_(h, room) { if (CTX_.role !== 'owner') return; if (!ownRoom_(h, room)) throw new Error('소유주 본인 객실이 아닙니다'); }
 var CMGR_SHEETS_ = ['호텔', '객실', '예약', '청소담당자', '청소실적', '수건규칙', '플랫폼', '청소비요율', '수당특별', '객실메모'];   // 관리자 청소담당자가 읽는 시트
 function adminOnly_() { if (CTX_.role !== 'admin') throw new Error('권한이 없습니다 (관리자 전용)'); }
+// ── 대화방: 관리자 + 매니저(맡은 호텔의 소유주·청소담당자만) ──────────────────
+// 매니저에게도 열어 주되 '어느 방을 열 수 있는지'를 서버에서 가립니다 — 방 열쇠를 손으로 바꿔 보내도 통하지 않게.
+function chatAdmOk_() { if (CTX_.role !== 'admin' && CTX_.role !== 'manager') throw new Error('권한이 없습니다 (관리자 전용)'); }
+var CHAT_MGR_CL_ = null;
+function chatMgrCl_() {   // 맡은 호텔이 주근무처인 청소담당자 (청소배정 화면의 담당자 목록과 같은 기준)
+  if (CHAT_MGR_CL_) return CHAT_MGR_CL_;
+  CHAT_MGR_CL_ = [];
+  var cl = SpreadsheetApp.getActive().getSheetByName('청소담당자');
+  if (cl && cl.getLastRow() > 1) cl.getRange(2, 1, cl.getLastRow() - 1, Math.min(cl.getMaxColumns(), 16)).getValues().forEach(function (x) {
+    var nm = String(x[0] || '').trim();
+    if (nm && String(x[10] || '').trim().toUpperCase() !== 'N' && (CTX_.hotels || []).indexOf(String(x[15] || '').trim()) >= 0) CHAT_MGR_CL_.push(nm);
+  });
+  return CHAT_MGR_CL_;
+}
+function chatOk_(room) {   // 이 역할이 이 방을 열 수 있나
+  if (CTX_.role === 'admin') return true;
+  if (CTX_.role !== 'manager') return false;
+  var k = String(room || '').split('|');
+  if (k[0] === '소유주') return (CTX_.hotels || []).indexOf(k[1]) >= 0;
+  if (k[0] === '청소') return chatMgrCl_().indexOf(k[1]) >= 0;
+  return false;
+}
+function chatRoomOk_(room) { if (!chatOk_(room)) throw new Error('권한이 없습니다: 이 대화방'); }
 function hotelOk_(h) { if (CTX_.role === 'admin') return; if (CTX_.hotels.indexOf(String(h)) < 0) throw new Error('맡은 호텔이 아닙니다: ' + h); }
 var MGR_SHEETS_ = { '호텔': 1, '객실': 1, '예약': 1, '정산입력': 1, '청소비요율': 0, '수건규칙': 0, '플랫폼': -1, '정산항목': -1 };   // 매니저가 읽는 시트 (값 = 호텔 열 위치, -1은 전체)
 var MGR_CLEAN_ = { '청소실적': 2, '청소담당자': -1, '수당특별': -1, '객실메모': 1 };   // 매니저의 청소배정(보기 전용)에 더 필요한 시트 — 소유주에게는 가지 않습니다
@@ -4904,11 +4927,12 @@ function chatName_(room) {   // 방 이름 보기 좋게
   var p = String(room).split('|');
   return p[0] === '청소' ? p[1] + ' (청소담당자)' : (p[1] || '') + ' ' + (p[2] || '') + '호 소유주';
 }
-function chatRooms(pin) {   // 관리자: 방 목록 (대화가 있었던 방 + 소유주·청소담당자 전체)
-  checkPin_(pin); adminOnly_(); ensureSchema_();
+function chatRooms(pin) {   // 관리자: 방 목록 (대화가 있었던 방 + 소유주·청소담당자 전체) · 매니저: 맡은 호텔 것만
+  checkPin_(pin); chatAdmOk_(); ensureSchema_();
   var a = chatAll_(), by = {};
   a.rows.forEach(function (x) {
     var k = String(x[2]); if (!k) return;
+    if (!chatOk_(k)) return;   // 매니저에게는 맡은 호텔 방만
     var t = by[k] = by[k] || { room: k, last: '', at: '', unread: 0, who: '' };
     if (String(x[1]) >= t.at) { t.at = String(x[1]); t.last = String(x[5]).slice(0, 60); t.who = String(x[3]); }
     if (String(x[3]) !== '관리자' && String(x[6]) !== 'Y') t.unread++;
@@ -4918,10 +4942,12 @@ function chatRooms(pin) {   // 관리자: 방 목록 (대화가 있었던 방 + 
   if (ob && ob.getLastRow() > 1) ob.getRange(2, 1, ob.getLastRow() - 1, Math.min(ob.getMaxColumns(), 14)).getValues().forEach(function (x) {
     var h = String(x[1] || '').trim(), rm = String(x[2] == null ? '' : x[2]).trim();
     if (!h || !rm || /^\s*대체객실/.test(rm) || String(x[13] || '').trim().toUpperCase() === 'N') return;
+    if (!chatOk_('소유주|' + h + '|' + rm)) return;
     owners.push({ room: '소유주|' + h + '|' + rm, hotel: h, no: rm, owner: String(x[5] || '').trim() });
   });
   if (cl && cl.getLastRow() > 1) cl.getRange(2, 1, cl.getLastRow() - 1, Math.min(cl.getMaxColumns(), 11)).getValues().forEach(function (x) {
     var nm = String(x[0] || '').trim(); if (!nm || String(x[10] || '').trim().toUpperCase() === 'N') return;
+    if (!chatOk_('청소|' + nm)) return;
     cleaners.push({ room: '청소|' + nm, name: nm });
   });
   var sm = seenMap_().m;
@@ -4931,15 +4957,16 @@ function chatRooms(pin) {   // 관리자: 방 목록 (대화가 있었던 방 + 
     return o; };
   return { owners: owners.map(fill), cleaners: cleaners.map(fill), unread: Object.keys(by).reduce(function (n, k) { return n + by[k].unread; }, 0) };
 }
-function chatRead(pin, room) {   // 관리자: 한 방의 대화 (읽음 처리)
-  checkPin_(pin); adminOnly_(); ensureSchema_();
+function chatRead(pin, room) {   // 관리자·매니저: 한 방의 대화 (읽음 처리)
+  checkPin_(pin); chatAdmOk_(); chatRoomOk_(room); ensureSchema_();
   var a = chatAll_(), room2 = String(room || '');
   var out = a.rows.filter(function (x) { return String(x[2]) === room2; })
     .map(function (x) { return { id: String(x[0]), at: String(x[1]).slice(0, 16), who: String(x[3]), name: String(x[4]), text: String(x[5]) }; });
   chatMark_(a.rows, a.sh, room2, 7);
   return { room: room2, title: chatName_(room2), items: out };
 }
-function chatSay(pin, room, text) { checkPin_(pin); adminOnly_(); ensureSchema_(); return chatAdd_(String(room || ''), '관리자', '관리자', text); }
+function chatSay(pin, room, text) { checkPin_(pin); chatAdmOk_(); chatRoomOk_(room); ensureSchema_();
+  return chatAdd_(String(room || ''), '관리자', CTX_.role === 'manager' ? ('매니저' + (CTX_.name ? ' ' + CTX_.name : '')) : '관리자', text); }   // 보낸 쪽은 '관리자'로 묶어 소유주·청소담당자 화면이 그대로 돌아갑니다 (이름만 매니저로)
 function myRooms_(cred) {   // 내 대화방 키 — 소유주는 가진 객실이 여럿이면 모두 (보낼 때는 첫 번째 방으로)
   if (cred && cred.cln) { var nm = cleanerLogin_(cred); return { keys: ['청소|' + nm], send: '청소|' + nm, who: '청소', name: nm }; }
   checkPin_(cred);
@@ -5418,7 +5445,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-11-29.cf11407c';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-11-29.ef00b2aa';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 

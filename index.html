@@ -567,7 +567,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-11-29d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-11-29e';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3852,7 +3852,7 @@ function askShow(it,n){
 var CHAT={tab:store('chatTab')||'owners',room:'',n:-1};
 function chatInit(){var b=$('#chatBtn');if(!b||DEMO||!LIVE)return;
   var mine=ROLE==='owner'||ROLE==='cleaner';
-  if(ROLE&&!mine)return;                                   // 매니저는 대화방 없음
+  if(ROLE&&!mine&&ROLE!=='manager')return;                 // 매니저도 대화방을 씁니다 — 맡은 호텔의 소유주·청소담당자만 (서버 chatOk_)
   b.hidden=false;b.title=mine?'관리자와 대화':'대화방 (소유주·청소담당자)';
   b.onclick=function(){mine?myChatOpen():chatOpen()};
   var tick=function(){
@@ -3861,7 +3861,7 @@ function chatInit(){var b=$('#chatBtn');if(!b||DEMO||!LIVE)return;
     if(inPreview())return;
     if(mine)return call('myChatNew').then(function(r){var n=(r&&r.n)||0,bd=$('#chatN');bd.hidden=!n;bd.textContent=n;
       if(CHAT.n>=0&&n>CHAT.n)toast('💬 관리자 메시지 '+(n-CHAT.n)+'건');CHAT.n=n}).catch(function(){});
-    if(!store('pin'))return;
+    if(!store('pin')&&ROLE!=='manager')return;   // 매니저는 아이디·PIN으로 들어와 store('pin')이 비어 있습니다
     call('chatRooms').then(function(r){var n=(r&&r.unread)||0,bd=$('#chatN');bd.hidden=!n;bd.textContent=n;
       if(CHAT.n>=0&&n>CHAT.n)toast('💬 새 대화 '+(n-CHAT.n)+'건');CHAT.n=n}).catch(function(){})};
   tick();clearInterval(CHAT.t);CHAT.t=setInterval(tick,60000);CHAT.tick=tick}
