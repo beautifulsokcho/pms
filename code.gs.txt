@@ -1850,6 +1850,93 @@ function resDupMerge_(allVals, items) {
 // 2026-11-26 1913호 이가연: 같은 카톡 알림을 서버와 폰 앱이 각각 등록해 두 줄이 생겼고, 소유주알림·예약확인이 두 번 나갔습니다.
 // 새로 들어오는 것은 saveRowsRun_이 막지만, 전에 들어온 것·손입력 중복은 남아 있을 수 있습니다.
 // 두 줄이면 문자가 두 번 나가고 정산·청소도 두 번 잡히므로 아침 브리핑에서 눈에 띄게 알립니다.
+// ── 청소실적의 인원이 예약과 어긋난 것 (수당이 조용히 틀려집니다) ─────────────
+// 청소실적 5열 인원은 '배정할 때의 값'으로 굳습니다. 배정한 뒤에 예약 인원이 바뀌면
+// (자동등록 예약은 인원이 비어 있다가 나중에 채워집니다) 인원도, 그에 딸린 구분·수당도 그대로 남습니다.
+// 2026-11-29 마리나베이 339: 예약 3명인데 청소실적 2명 → 「교체필요」가 안 붙고 기본요금으로 잡혔습니다.
+// 앞으로 올 청소는 스스로 맞추고, 이미 지난 것은 돈이 걸려 있으므로 아침 브리핑으로만 알립니다.
+// 교체필요(=추가청소) 기준 인원 — 수당설정 특별 객실 표(F열)에 있으면 그 값, 없으면 '기본요금 기준 인원'+1 (보통 3명).
+// 청소실적 G열 수식과 같은 기준이라, 화면에 알리는 말과 시트가 계산한 금액이 어긋나지 않습니다.
+var CW_TH_ = null;
+function cwTh_(hotel, room) {
+  if (!CW_TH_) {
+    CW_TH_ = { def: 3, sp: {} };
+    try {
+      var sd = SpreadsheetApp.getActive().getSheetByName('수당설정');
+      if (sd) {
+        var b = Number(sd.getRange(10, 2).getValue()); if (b > 0) CW_TH_.def = b + 1;
+        sd.getRange(14, 1, 10, 6).getValues().forEach(function (x) {
+          var n = Number(x[5]); if (x[0] && x[1] !== '' && n > 0) CW_TH_.sp[String(x[0]) + '|' + String(x[1]).trim()] = n;
+        });
+      }
+    } catch (e) { }
+  }
+  return CW_TH_.sp[String(hotel) + '|' + String(room == null ? '' : room).trim()] || CW_TH_.def;
+}
+// 예약을 고쳐 저장하는 그 자리에서 그날 청소배정의 인원도 맞춥니다 — 한 시간 뒤 cwPpl_을 기다리지 않습니다.
+// 2026-11-29 마리나베이 339: 2명으로 넣고 배정한 뒤 3명으로 고쳤더니 교체필요가 안 붙고 기본요금으로 남았습니다.
+function cwPplSave_(rows, savedRows) {
+  var want = {}, any = false, byRow = {};
+  (savedRows || []).forEach(function (r) { if (r) byRow[r] = 1; });
+  (rows || []).forEach(function (x) {
+    if (!byRow[x.r] || !x.v) return;
+    var v = x.v; if (v[23]) return;                       // 취소된 예약은 청소가 없어집니다 (배정 지우기는 사람이 합니다)
+    var co = String(v[7] || ''), n = Number(v[9]);
+    if (!co || !(n > 0)) return;
+    want[String(v[1] || '') + '|' + String(v[2] == null ? '' : v[2]).trim() + '|' + co] = n; any = true;
+  });
+  if (!any) return [];
+  var cs = SpreadsheetApp.getActive().getSheetByName('청소실적');
+  if (!cs || cs.getLastRow() < 2) return [];
+  var today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
+  var cv = cs.getRange(2, 1, cs.getLastRow() - 1, Math.min(cs.getMaxColumns(), 13)).getValues(), out = [];
+  cv.forEach(function (x, i) {
+    var day = fmt_(x[0], false); if (!day || day < today) return;   // 지난 청소는 수당이 이미 잡혀 있어 건드리지 않습니다 (아침 브리핑이 알립니다)
+    if (!String(x[1] || '').trim()) return;                         // 미배정 줄
+    var kind = String(x[5] || '').trim();
+    if (kind === '입실준비' || kind === '공실점검') return;          // 나가는 손님이 없는 줄
+    var hotel = String(x[2] || ''), room = String(x[3] == null ? '' : x[3]).trim();
+    var n = want[hotel + '|' + room + '|' + day]; if (!n) return;
+    var was = (x[4] === '' || x[4] == null) ? '' : Number(x[4]); if (was === n) return;
+    try { cs.getRange(i + 2, 5).setValue(n); } catch (e) { return; }
+    var th = cwTh_(hotel, room), now = (kind === '추가') || (kind === '' && n >= th);
+    out.push({ hotel: hotel, room: room, day: day, was: was, now: n, th: th, bed: now ? '교체필요' : '',
+      flip: kind === '' && ((was !== '' && was >= th) !== (n >= th)) });   // 교체필요 여부가 뒤집힌 것만 또렷이 알립니다
+    codeLog_('자동', '', '', '청소배정 인원 맞춤 — ' + hotel + ' ' + room + '호 ' + day + ' · ' + (was === '' ? '(빈칸)' : was) + ' → ' + n + '명' + (now ? ' · 교체필요' : ''));
+  });
+  if (out.length) svDrop_('청소실적');
+  return out;
+}
+function cwPpl_(fix) {
+  var ss = SpreadsheetApp.getActive(), cs = ss.getSheetByName('청소실적'), rv = ss.getSheetByName('예약');
+  if (!cs || !rv || cs.getLastRow() < 2 || rv.getLastRow() < 2) return [];
+  var today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
+  var lo = Utilities.formatDate(new Date(+new Date() - 31 * 864e5), tz_(), 'yyyy-MM-dd');   // 지난 한 달까지만 봅니다
+  var rvv = rv.getRange(2, 1, rv.getLastRow() - 1, Math.min(rv.getMaxColumns(), 24)).getValues(), out = {};
+  rvv.forEach(function (x) {   // 퇴실일 기준 — 그날 청소는 나가는 손님의 인원으로 셉니다
+    if (x[23]) return;         // 취소된 예약은 보지 않음
+    var co = fmt_(x[7], false); if (!co || co < lo) return;
+    var n = Number(x[9]); if (!(n > 0)) return;
+    out[String(x[1] || '') + '|' + String(x[2] == null ? '' : x[2]).trim() + '|' + co] = n;
+  });
+  var csv = cs.getRange(2, 1, cs.getLastRow() - 1, Math.min(cs.getMaxColumns(), 13)).getValues(), bad = [], put = [];
+  csv.forEach(function (x, i) {
+    var day = fmt_(x[0], false); if (!day || day < lo) return;
+    if (!String(x[1] || '').trim()) return;                         // 미배정 줄
+    var kind = String(x[5] || '').trim();
+    if (kind === '입실준비' || kind === '공실점검') return;          // 나가는 손님이 없는 줄
+    var want = out[String(x[2] || '') + '|' + String(x[3] == null ? '' : x[3]).trim() + '|' + day];
+    if (!want) return;                                              // 짝이 되는 예약이 없으면 손대지 않음
+    var now = Number(x[4]); if (now === want) return;
+    var it = { row: i + 2, day: day, hotel: String(x[2] || ''), room: String(x[3] == null ? '' : x[3]).trim(), was: x[4] === '' || x[4] == null ? '' : now, now: want, past: day < today };
+    if (it.past || !fix) bad.push(it); else put.push(it);
+  });
+  put.slice(0, 100).forEach(function (it) {
+    try { cs.getRange(it.row, 5).setValue(it.now); } catch (e) { return; }
+    codeLog_('자동', '', '', '청소실적 인원 맞춤 — ' + it.hotel + ' ' + it.room + '호 ' + it.day + ' · ' + (it.was === '' ? '(빈칸)' : it.was) + ' → ' + it.now + '명');
+  });
+  return bad.slice(0, 20);   // 지난 청소는 수당이 이미 잡혀 있어 사람이 봐야 합니다
+}
 function dupRes_() {
   var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh ? sh.getLastRow() : 0; if (lr < 3) return [];
   var v = sh.getRange(2, 1, lr - 1, Math.min(sh.getMaxColumns(), 51)).getValues();
@@ -2050,7 +2137,7 @@ function myClean(cred, date) {
     var out = mine.find(function (r) { return fmt_(r[7]) === date; });
     var nx = mine.find(function (r) { var c = fmt_(r[6]); return c >= date && c <= lim; });
     hotels[h] = true;
-    return { done: x[12] ? String(fmt_(x[12], false)) : '', hotel: h, room: room, kind: kind, bed: String(x[5]) === '추가' ? '교체필요' : (/일반이불/.test(memo) ? '일반이불' : ''),
+    return { done: x[12] ? String(fmt_(x[12], false)) : '', hotel: h, room: room, kind: kind, bed: (String(x[5] || '').trim() || String(x[6] || '').trim()) === '추가' ? '교체필요' : (/일반이불/.test(memo) ? '일반이불' : ''),   // 구분수동(6열)이 비면 '인원으로 자동' — 시트가 계산한 구분(7열)을 봅니다
       outPpl: out ? out[9] : '', outMemo: out ? String(out[22] || '') : '',
       inDate: nx ? (fmt_(nx[6]) === date ? '오늘' : fmt_(nx[6]).slice(5)) : '', inPpl: nx ? nx[9] : '', inN: nx ? nx[8] : '', inMemo: nx ? String(nx[22] || '') : '',
       towel: nx ? nx[25] : '', water: nx ? nx[26] : '' };
@@ -3764,6 +3851,7 @@ function saveRowsRun_(name, items) {
   if (name === '예약') { var nw = savedRows.filter(function (r, k) { return !items[k].r && items[k].v && items[k].v[7]; }); if (nw.length) { smsAuto_(nw); try { ownerSms_(nw); } catch (e) { } } }   // 새 예약 → 예약확인 문자 · 소유주 알림 (문자 설정이 켜져 있을 때)
   if (name === '청소실적') { try { csFill_(sh); } catch (e) { } }   // 시트가 자라 새 줄에 수식이 없으면 끝까지 다시 채움
   var out = getDataRun_([name])[name];
+  if (name === '예약') { try { out.cw = cwPplSave_(out.rows, savedRows); } catch (e) { } }   // 인원을 고쳤으면 그날 청소배정도 바로 맞춤 (교체필요가 따라가게)
   out.saved = savedRows; out.file = SpreadsheetApp.getActive().getName();   // 어느 파일·몇 행에 저장했는지 (화면에 표시)
   return out;
 }
@@ -5326,7 +5414,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-11-29.99df4224';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-11-29.6d99817c';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -5342,6 +5430,7 @@ function codeTick() {
   try { tickGuard_(); } catch (e) { }   // 만실 점검·브리핑·달력 등 나머지 트리거도 함께 확인
   try { fxGuard_(); } catch (e) { }     // 시트가 자라 수식이 줄 끝에서 끊겼으면 다시 채움
   try { rngGuard_(); } catch (e) { }    // 다른 시트를 '몇 행까지만' 보는 수식의 끝 행을 시트 크기까지 늘림
+  try { cwPpl_(true); } catch (e) { }   // 배정한 뒤에 예약 인원이 바뀐 앞으로의 청소를 맞춤 (수당·교체필요가 따라가게)
 }
 // 메일 확인(mailTick) 트리거가 없어지거나 주기가 다르면 다시 겁니다.
 // 2026-11-23: 트리거가 돌지 않아 16시간 동안 메일을 못 읽었고, [메일 확인]을 눌렀을 때만 처리됐습니다.
@@ -6050,6 +6139,7 @@ function briefData_() {
   try { d.limit = limitCheck_(); } catch (e) { d.limit = []; d.err.push('시트 한도: ' + (e && e.message || e)); }
   try { d.dup = dupRes_(); } catch (e) { d.dup = []; d.err.push('예약 중복: ' + (e && e.message || e)); }
   try { d.cols = colsCheck_(); } catch (e) { d.cols = []; d.err.push('시트 열: ' + (e && e.message || e)); }
+  try { d.cwp = cwPpl_(false); } catch (e) { d.cwp = []; d.err.push('청소 인원: ' + (e && e.message || e)); }
 
   // ⑤ 만실 임박 — 앞으로 2주
   try {
@@ -6095,7 +6185,7 @@ function briefData_() {
 
   // 보낼지 말지는 '처리하면 사라지는 것'만으로 셈 — 쌓여 있는 알림·만실·주소록은 보여만 줌
   d.todo = d.cleanNo.length + d.cleanMiss.length + d.blk.length + d.open.length + d.pend
-         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length;
+         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length + (d.cwp || []).length;
   return d;
 }
 function briefLine_(label, list, max) {   // '제목 n건' + 줄바꿈 목록 (너무 길면 '…외 n건')
@@ -6119,6 +6209,8 @@ function briefText_(d) {
     L.push((x.over ? '■ ⚠ 시트 한도 넘음: ' : '■ 시트 한도 임박: ') + x.sheet + ' ' + x.last + '행 / 수식은 ' + x.limit + '행까지 (' + x.at + ')'
       + (x.over ? ' — 그 뒤 줄이 계산에서 빠집니다. 바로 알려 주세요.' : ''));
   });
+  if ((d.cwp || []).length) L.push(briefLine_('■ ⚠ 지난 청소의 인원이 예약과 다름 (수당·교체필요가 틀립니다 — 청소배정에서 그날을 열어 다시 저장하세요)',
+    d.cwp.map(function (x) { return x.day + ' ' + x.hotel + ' ' + x.room + '호 · 실적 ' + (x.was === '' ? '(빈칸)' : x.was + '명') + ' → 예약 ' + x.now + '명'; })));
   (d.cols || []).forEach(function (x) {   // 제목줄은 늘었는데 앱이 받는 열 수가 그대로면 그 칸은 앱에서 통째로 안 보입니다
     L.push('■ ⚠ 시트 열이 앱에 안 감: ' + x.sheet + ' 제목줄 ' + x.head + '열 / 앱은 ' + x.cols + '열까지 («' + x.name + '» 등) — 바로 알려 주세요.');
   });

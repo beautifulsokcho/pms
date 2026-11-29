@@ -561,7 +561,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-11-29b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-11-29c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -593,7 +593,7 @@ function savedToast(msg,d,x){var where=d&&d.saved&&d.saved.length?' · '+(d.file
   if(x&&x.ci)$('#toast').onclick=function(){$('#toast').hidden=true;goRes(x)}}
 function goRes(x){show('res');var h=$('#qHotel');if(h&&[].some.call(h.options,function(o){return o.value===x.hotel})){h.value=x.hotel;store('qHotel',x.hotel);if(typeof fillQRooms==='function')fillQRooms()}
   $('#qRoom').value=String(x.room||'');if(typeof fillQRooms==='function')fillQRooms();setMonth(String(x.ci).slice(0,7))}
-function toast(msg){var t=$('#toast'),bad=/못했습니다|실패|오류/.test(msg);t.textContent=msg+(bad?'  (눌러서 닫기)':'');t.hidden=false;t.onclick=function(){t.hidden=true};clearTimeout(toast.h);toast.h=setTimeout(function(){t.hidden=true},bad?15000:2600)}   // 오류는 15초 동안 보여 줌
+function toast(msg,ms){var t=$('#toast'),bad=/못했습니다|실패|오류/.test(msg);t.textContent=msg+(bad?'  (눌러서 닫기)':'');t.hidden=false;t.onclick=function(){t.hidden=true};clearTimeout(toast.h);toast.h=setTimeout(function(){t.hidden=true},ms||(bad?15000:2600))}   // 오류는 15초 동안 · ms를 주면 그만큼 (돈이 걸린 알림은 길게)
 
 var GAS=!DEMO&&typeof google!=='undefined'&&google.script&&google.script.run;   // Apps Script 안에서 열린 경우
 var APP_API='https://script.google.com/macros/s/AKfycby2-qHCNmJ22_ZO5X4-eLF-gcgH-XePHsRoa8pmJETsH_2tROO5uqPKujcwSWTh0eEr5w/exec';/*APP_API*/   // 설치형 앱(GitHub Pages)에 미리 넣는 웹 앱 주소
@@ -635,12 +635,18 @@ function post(url,body){
     .then(function(j){if(j.error)throw new Error(j.error);return j.result});
 }
 function inPreview(){try{return !!(TABMODE&&sessionStorage.getItem('viewRole'))}catch(e){return false}}   // 👁 관리자 미리보기로 보는 중인가
+// 예약 인원을 고치면 서버가 그날 청소배정의 인원도 함께 맞춥니다(cwPplSave_). 무엇이 바뀌었는지 알려 줍니다.
+// 조용히 바꾸면 수당이 달라진 것을 아무도 모릅니다 — 특히 「교체필요」가 붙고 떨어질 때.
+function cwToast(cw){
+  var m=cw.map(function(x){return x.hotel+' '+x.room+'호 '+md(x.day).replace(/\(.\)/,'')+' '+(x.was===''?'(빈칸)':x.was+'명')+' → '+x.now+'명'+(x.flip?(x.bed==='교체필요'?' · 교체필요로 바뀜':' · 교체필요 해제'):(x.bed?' · 교체필요':''))});
+  toast('청소배정 인원도 함께 맞췄습니다 — '+m.join(' / '),cw.some(function(x){return x.flip})?9000:5000)}
 function call(fn){
   var args=Array.prototype.slice.call(arguments,1);
   if(DEMO) return Demo[fn].apply(null,args);
   if(!LIVE) return Promise.reject(new Error('구글시트 연결 정보가 없습니다. 위쪽 [연결] 버튼을 누르세요.'));
   var p=GAS?new Promise(function(res,rej){var run=google.script.run.withSuccessHandler(res).withFailureHandler(rej);run[fn].apply(run,[PIN].concat(args))})
           :post(API,{fn:fn,pin:PIN,args:args});
+  p=p.then(function(d){if(d&&d.cw&&d.cw.length)cwToast(d.cw);return d});   // 예약 인원을 고치면 그날 청소배정도 함께 맞췄다고 알려 줍니다
   return p.catch(function(e){var t=errText(e);
     if(t.indexOf('PIN_WRONG')>=0&&(ROLE==='manager'||ROLE==='owner')){store('role','');store('mid','');store('mpw','');toast('로그인 정보가 바뀌었습니다. 다시 로그인하세요.');setTimeout(function(){softReload()},1500);throw e}
     // 관리자 미리보기(👁 화면)에서는 관리자 PIN이 이 탭에 없습니다. 거기서 관리 기능 호출이 하나 새면
@@ -714,7 +720,7 @@ function demoMyClean(cred,date){var c=rows('청소담당자').find(function(r){r
   var items=rows('청소실적').filter(function(r){return r.v[0]===date&&r.v[1]===name&&r.v[2]}).map(function(r){var h=r.v[2],rm=String(r.v[3]),memo=String(r.v[11]||'');hs[h]=1;
     var mine=res.filter(function(v){return v[R.hotel]===h&&String(v[R.room])===rm}).sort(function(a,b){return String(a[R.ci]).localeCompare(String(b[R.ci]))});
     var out=mine.find(function(v){return v[R.co]===date}),nx=mine.find(function(v){return v[R.ci]>=date&&v[R.ci]<=lim}),rd=roomDefault(h,rm);
-    return {done:r.v[12]||'',hotel:h,room:rm,kind:String(r.v[6]||r.v[5]||''),bed:String(r.v[5])==='추가'?'교체필요':(/일반이불/.test(memo)?'일반이불':''),outPpl:out?out[R.ppl]:'',outMemo:out?String(out[R.memo]||''):'',
+    return {done:r.v[12]||'',hotel:h,room:rm,kind:String(r.v[6]||r.v[5]||''),bed:(String(r.v[5]||'').trim()||String(r.v[6]||'').trim())==='추가'?'교체필요':(/일반이불/.test(memo)?'일반이불':''),outPpl:out?out[R.ppl]:'',outMemo:out?String(out[R.memo]||''):'',
       inDate:nx?(nx[R.ci]===date?'오늘':String(nx[R.ci]).slice(5)):'',inPpl:nx?nx[R.ppl]:'',inN:nx?nx[R.n]:'',inMemo:nx?String(nx[R.memo]||''):'',
       towel:nx?nx[R.towel]:rd.towel,water:nx?nx[R.water]:rd.water,def:!nx}}).sort(function(a,b){return a.hotel===b.hotel?Number(b.room)-Number(a.room):(a.hotel<b.hotel?-1:1)});
   var notices={};rows('호텔').forEach(function(r){if(hs[r.v[1]]&&r.v[15])notices[r.v[1]]=String(r.v[15])});
@@ -2627,7 +2633,13 @@ function cleanTasks(){
     t.water=nx?(!isBlank(nx[R.waterM])?nx[R.waterM]:isBlank(nx[R.water])?waterCount(p[0],nx[R.ppl]):nx[R.water]):'';
     if(!nx){var hd=roomDefault(p[0],p[1]);t.towel=hd.towel;t.water=hd.water;t.def=true}   // 5일 안 입실 예약이 없으면 호텔 기본 수량
     t.rec=done.find(function(r){return r.v[2]===p[0]&&String(r.v[3])===p[1]});
-    var bedOf=function(rec){if(!rec)return t.out&&Number(t.out[R.ppl])>=extraTh(p[0],p[1])?'교체필요':(t.out&&hasBlanket(p[0],p[1])?'일반이불':'');return rec.v[5]==='추가'?'교체필요':/일반이불/.test(rec.v[11]||'')?'일반이불':''};
+    // 구분수동(6열)이 빈칸이면 '인원으로 자동'이라는 뜻입니다 — 배정한 뒤에 예약 인원이 바뀌어도 지금 인원으로 다시 셉니다.
+    // (전에는 빈칸이면 아무것도 안 붙어, 2명일 때 배정해 둔 방이 3명으로 바뀌어도 「교체필요」가 안 떴습니다)
+    var autoBed=function(){return t.out&&Number(t.out[R.ppl])>=extraTh(p[0],p[1])?'교체필요':(t.out&&hasBlanket(p[0],p[1])?'일반이불':'')};
+    var bedOf=function(rec){if(!rec)return autoBed();
+      if(rec.v[5]==='추가')return '교체필요';
+      if(/일반이불/.test(rec.v[11]||''))return '일반이불';
+      return String(rec.v[5]==null?'':rec.v[5]).trim()===''?autoBed():''};
     var ck=d+'|'+k,st=CS[ck]||(CS[ck]={cleaner:t.rec?t.rec.v[1]:'',ppl:t.out?t.out[R.ppl]:(nx?nx[R.ppl]:''),on:true,bed:bedOf(t.rec)});st.bed0===undefined&&(st.bed0=st.bed);   // 실적 저장 전에는 미배정
     if(st.own===undefined&&t.out)st.own0=st.own=t.out[R.ownCl]==='Y';t.st=st;if(t.type==='in')t.short=prepShort(t,d);return t;
   });
