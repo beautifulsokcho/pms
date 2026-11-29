@@ -550,7 +550,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-11-29a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-11-29b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1375,7 +1375,7 @@ function renderStatus(){if(OWNER){$('#resStatus').innerHTML='';return}   // 소�
       if(stay)info='~'+md(stay.v[R.co]).replace(/\(.\)/,'')+' 퇴실';
       var nxt=nx&&nx!==stay?(nx.v[R.ci]===d?'':md(nx.v[R.ci]).replace(/\(.\)/,'')+' ')+esc(nx.v[R.ppl])+'명 '+esc(nx.v[R.n])+'박':'';
       var tr=inn||stay||nx||out;
-      var cur=stay||inn||out,lab=cur?roomLab(cur.v):(roomLno(h,rm)?rm+'('+roomLno(h,rm)+')':rm);if(isSubRoom(rm)&&!/\(/.test(rm)){var orw=rows('객실').find(function(x){return x.v[1]===h&&String(x.v[2])===rm});if(orw&&orw.v[5])lab=rm+'('+orw.v[5]+')'}   // 대체객실 옆에 소유주 이름
+      var cur=stay||inn||out,lab=cur?roomLab(cur.v):((lnoOn(h)&&roomLno(h,rm))?rm+'('+roomLno(h,rm)+')':rm);   // 예약 있는 칸(roomLab)과 똑같이 lnoOn을 봅니다 — 안 보면 써밋베이 공실에만 엉뚱한 번호가 붙습니다if(isSubRoom(rm)&&!/\(/.test(rm)){var orw=rows('객실').find(function(x){return x.v[1]===h&&String(x.v[2])===rm});if(orw&&orw.v[5])lab=rm+'('+orw.v[5]+')'}   // 대체객실 옆에 소유주 이름
       if(SFILT&&st===SFILT){SFROOMS.push(rm);[inn,out,stay].forEach(function(x){if(x)SFSET[x.r]=1})}   // 아래 검색 목록도 같은 것만 보이게
       if(SFILT&&st!==SFILT)return '';   // 상태 칩을 고르면 그 객실만
       return '<button type="button" class="scard '+S2[st]+'"'+(tr?' data-r="'+tr.r+'"':'')+'><span class="sr">'+esc(lab)+'</span><span class="ss">'+st+'</span>'+
@@ -4202,7 +4202,7 @@ function boot(){
     show('new');
   }).catch(function(e){vwWait('');st.textContent='연결 오류';st.classList.add('demo');$('#resList').innerHTML='<div class="empty err">데이터를 불러오지 못했습니다: '+esc(e&&e.message||e)+'</div>'});
 }
-$('#reload').onclick=function(){boot().then(function(){toast('새로 불러왔습니다')})};
+$('#reload').onclick=function(){verCheck(true);boot().then(function(){toast('새로 불러왔습니다 · 화면 v'+APP_VER)})};   // 자료만이 아니라 새 화면 코드도 함께 확인 (옛 화면이 남아 새 기능이 안 보이는 일 방지)
 function ownerPinChange(){   // 소유주: 객실 AG열 PIN 바꾸기 (숫자 4자리)
   modal('<h3>PIN 변경</h3><div class="form"><div class="f"><label for="op1">새 PIN (숫자 4자리)</label><input id="op1" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></div><div class="f"><label for="op2">새 PIN 한 번 더</label><input id="op2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password"></div></div><p class="err" id="opErr"></p>'+
     '<div class="actions"><button class="btn" type="button" onclick="document.getElementById(\'modalRoot\').innerHTML=\'\'">취소</button><button class="btn pri" type="button" id="opOk">바꾸기</button></div>');

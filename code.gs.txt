@@ -7,7 +7,7 @@
 
 // ── 시트 정의: cols=전체 열 수, key=빈 행 판정 열, edit=앱이 쓰는 입력 열, dates=날짜 열, months=YYYY-MM 열, texts=문자로 저장할 열
 var SHEETS = {
-  '호텔':     { cols: 23, key: 2, edit: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23], texts: [21] },
+  '호텔':     { cols: 24, key: 2, edit: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24], texts: [21] },   // 24열 '리스팅번호 표시 (Y)' — 23으로 두면 앱이 못 받아 호실 옆 (09)가 예약 있는 칸에서만 사라집니다
   '객실':     { cols: 37, key: 3, edit: [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37], dates: [15,16], texts: [3,12,33,34,37] },   // 1열 객실ID는 시트 수식(호텔 접두어+호실) · 37열 리스팅번호
   '플랫폼':   { cols: 5,  key: 1, edit: [1,2,3,4,5] },   // 4 표시순서: 예약 화면 플랫폼 목록의 차례 (작을수록 먼저)
   '청소비요율': { cols: 13, key: 1, edit: [1,2,3,4,5,6,7,8,9,12,13], texts: [2] },
@@ -1782,6 +1782,19 @@ function limitCheck_() {
     var lim = min[nm], grid = t.getMaxRows(), lr = t.getLastRow();
     if (!lim || !grid || lim >= grid) return;   // 시트 전체를 보고 있음 — rngGuard_가 시트가 자랄 때 함께 늘립니다
     out.push({ sheet: nm, last: lr, limit: lim, at: where[nm], over: lr > lim });
+  });
+  return out;
+}
+// 시트 제목줄은 늘렸는데 SHEETS의 cols를 안 올리면, 그 열은 앱으로 아예 가지 않습니다.
+// (호텔 24열 '리스팅번호 표시'가 그래서 안 갔습니다 — 눈에 안 띄고 기능만 조용히 죽습니다.)
+function colsCheck_() {
+  var ss = SpreadsheetApp.getActive(), out = [];
+  Object.keys(SHEETS).forEach(function (n) {
+    var def = SHEETS[n], sh = ss.getSheetByName(n); if (!def || !sh) return;
+    var mx = sh.getMaxColumns(); if (mx <= def.cols) return;
+    var hd = sh.getRange(1, def.cols + 1, 1, mx - def.cols).getValues()[0], extra = 0, last = '';
+    for (var i = 0; i < hd.length; i++) if (String(hd[i] || '').trim() !== '') { extra++; last = String(hd[i]).replace(/\n/g, ' ').trim(); }
+    if (extra) out.push({ sheet: n, cols: def.cols, head: def.cols + extra, name: last });
   });
   return out;
 }
@@ -4089,8 +4102,11 @@ function lnoFill_(force) {
   var need = false;
   for (var k = 0; k < n2; k++) if (force || !String(cur[k][0] || '').trim()) { need = true; break; }
   if (!need) return 0;   // 다 채워져 있으면 예약을 읽지 않습니다 (한 시간마다 도는 일이라 헛일을 줄임)
+  var lnoHot = {}, ht = ss.getSheetByName('호텔'), hlr = ht ? ht.getLastRow() : 1;   // 리스팅 번호를 쓰는 호텔만 (호텔 24열 Y) — 써밋베이 비고의 '· 15'는 리스팅 번호가 아닙니다
+  if (hlr > 1) ht.getRange(2, 1, hlr - 1, 24).getValues().forEach(function (h) { if (String(h[23] || '').trim().toUpperCase() === 'Y') lnoHot[String(h[1] || '')] = 1; });
   var best = {}, lr = rv.getLastRow();
   if (lr > 1) rv.getRange(2, 1, lr - 1, 22).getValues().forEach(function (v) {
+    if (!lnoHot[String(v[1] || '')]) return;
     var n = lnoOf_(v[21]); if (!n) return;
     var kk = String(v[1] || '') + '|' + String(v[2] == null ? '' : v[2]).trim(), ci = fmt_(v[6], false);
     if (!best[kk] || ci > best[kk].ci) best[kk] = { ci: ci, n: n };
@@ -5310,7 +5326,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-11-29.af9f105e';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-11-29.99df4224';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6033,6 +6049,7 @@ function briefData_() {
   } catch (e) { d.err.push('문자함: ' + (e && e.message || e)); }
   try { d.limit = limitCheck_(); } catch (e) { d.limit = []; d.err.push('시트 한도: ' + (e && e.message || e)); }
   try { d.dup = dupRes_(); } catch (e) { d.dup = []; d.err.push('예약 중복: ' + (e && e.message || e)); }
+  try { d.cols = colsCheck_(); } catch (e) { d.cols = []; d.err.push('시트 열: ' + (e && e.message || e)); }
 
   // ⑤ 만실 임박 — 앞으로 2주
   try {
@@ -6078,7 +6095,7 @@ function briefData_() {
 
   // 보낼지 말지는 '처리하면 사라지는 것'만으로 셈 — 쌓여 있는 알림·만실·주소록은 보여만 줌
   d.todo = d.cleanNo.length + d.cleanMiss.length + d.blk.length + d.open.length + d.pend
-         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length;
+         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length;
   return d;
 }
 function briefLine_(label, list, max) {   // '제목 n건' + 줄바꿈 목록 (너무 길면 '…외 n건')
@@ -6101,6 +6118,9 @@ function briefText_(d) {
   (d.limit || []).forEach(function (x) {   // 수식이 보는 범위를 시트가 넘어서면 그 뒤 줄이 계산에서 통째로 빠집니다
     L.push((x.over ? '■ ⚠ 시트 한도 넘음: ' : '■ 시트 한도 임박: ') + x.sheet + ' ' + x.last + '행 / 수식은 ' + x.limit + '행까지 (' + x.at + ')'
       + (x.over ? ' — 그 뒤 줄이 계산에서 빠집니다. 바로 알려 주세요.' : ''));
+  });
+  (d.cols || []).forEach(function (x) {   // 제목줄은 늘었는데 앱이 받는 열 수가 그대로면 그 칸은 앱에서 통째로 안 보입니다
+    L.push('■ ⚠ 시트 열이 앱에 안 감: ' + x.sheet + ' 제목줄 ' + x.head + '열 / 앱은 ' + x.cols + '열까지 («' + x.name + '» 등) — 바로 알려 주세요.');
   });
   if ((d.dup || []).length) L.push(briefLine_('■ ⚠ 같은 예약이 두 줄 (문자·정산이 두 번 잡힙니다 — 예약검색에서 한 줄을 취소하세요)',
     d.dup.map(function (x) { return x.hotel + ' ' + x.room + '호 ' + (x.name || '이름 없음') + ' ' + x.ci + ' · ' + x.a + '행 · ' + x.b + '행 (' + x.why + ')'; })));
