@@ -4215,7 +4215,7 @@ function lnoFill_(force) {
   rm.getRange('AK:AK').setNumberFormat('@');
   var n2 = rm.getLastRow() - 1, cur = rm.getRange(2, 37, n2, 1).getValues(), key = rm.getRange(2, 2, n2, 2).getValues();
   var need = false;
-  for (var k = 0; k < n2; k++) if (force || !String(cur[k][0] || '').trim()) { need = true; break; }
+  for (var k = 0; k < n2; k++) if (force || !String(cur[k][0] == null ? '' : cur[k][0]).trim()) { need = true; break; }   // 리스팅번호 '0'(마리나베이 242)은 빈칸이 아닙니다 — ||로 보면 숫자 0이 빈칸이 됩니다
   if (!need) return 0;   // 다 채워져 있으면 예약을 읽지 않습니다 (한 시간마다 도는 일이라 헛일을 줄임)
   var lnoHot = {}, ht = ss.getSheetByName('호텔'), hlr = ht ? ht.getLastRow() : 1;   // 리스팅 번호를 쓰는 호텔만 (호텔 24열 Y) — 써밋베이 비고의 '· 15'는 리스팅 번호가 아닙니다
   if (hlr > 1) ht.getRange(2, 1, hlr - 1, 24).getValues().forEach(function (h) { if (String(h[23] || '').trim().toUpperCase() === 'Y') lnoHot[String(h[1] || '')] = 1; });
@@ -4230,7 +4230,7 @@ function lnoFill_(force) {
   for (var i = 0; i < n2; i++) {
     var kk2 = String(key[i][0] || '') + '|' + String(key[i][1] == null ? '' : key[i][1]).trim(), b = best[kk2];
     if (!b) continue;
-    var was = String(cur[i][0] || '').trim();
+    var was = String(cur[i][0] == null ? '' : cur[i][0]).trim();   // 같은 이유 — '0'을 빈칸으로 보면 사람이 적어 둔 값을 덮어씁니다
     if (was === b.n || (was && !force)) continue;   // 사람이 적어 둔 값은 그대로
     cur[i][0] = b.n; ch++;
   }
@@ -5445,7 +5445,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-11-29.ef00b2aa';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-11-29.c537f303';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
