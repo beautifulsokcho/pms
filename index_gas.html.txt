@@ -301,6 +301,11 @@ textarea.mm:focus{outline:2px solid #1a73e8;outline-offset:-2px}
 #cCount .kdate{font-size:19px;font-weight:800;margin-right:4px;color:var(--ink)}
 #cCount .kc{padding:5px 11px;border-radius:999px;font-weight:600;border:1.5px solid transparent;color:#111}#cCount .kc b{font-size:18px;font-weight:800;margin-left:2px}
 #cCount .k-all{background:#263238;color:#fff;border-color:#90a4ae}#cCount .k-stay{background:#fff3a6;border-color:#d9c34a}#cCount .k-vac{background:#fff;border-color:#b0bec5}
+body.cw-mgr #v-clean .cp1,body.cw-mgr #v-clean .cp3,body.cw-mgr #cVac,body.cw-mgr #cActs{display:none!important}
+body.cw-mgr #v-clean .panel-head p:not(#cMgrNote){display:none}body.cw-mgr #cMgrNote{display:block!important}
+body.cw-mgr #v-clean .f:has(#cAll){display:none!important}
+body.cw-mgr #cBoard .notice{display:none}
+.board .kfix{display:inline-block;padding:1px 6px;border-radius:7px;font-size:12px;white-space:nowrap}.board .kfix.unas{color:#999}
 body.cw-board #v-clean .cp1,body.cw-board #v-clean .cp3,body.cw-board #cSave,body.cw-board #cAll,body.cw-board #v-clean .panel-head p,body.cw-board #cDirty{display:none!important}body.cw-board #cAll{display:none}body.cw-board #v-clean .f:has(#cAll){display:none!important}body.cw-board #cBoard select,body.cw-board #cBoard input{pointer-events:none;border:0;background:transparent;appearance:none}
 #vCleaner .cwcard{cursor:pointer}.cwph[hidden]{display:none!important}#vCleaner .cwcard.cwdone{opacity:.75}#vCleaner .cwtap{margin-left:auto;font-size:13px;color:var(--accent)}.cwbig{font-size:19px;font-weight:700;padding:10px 0}.cwbig input{width:22px;height:22px}.cwh{font-size:15px;margin:12px 0 6px}
 .form.cwadd{grid-template-columns:2fr 1fr 1.2fr auto;align-items:end;gap:8px}
@@ -454,6 +459,7 @@ body.wide{--pw:min(2600px,100%)}
     <div class="panel-head">
       <h2>청소배정</h2>
       <p>청소배정일의 카드 · 현황판 · 청소지시서를 한 번에 봅니다. 담당자를 고르면 바로 청소실적에 저장되고, 저장하지 않은 객실은 미배정으로 나옵니다.</p>
+      <p id="cMgrNote" hidden>현황판을 <b>보기</b>로 엽니다. 담당자·추가이불은 관리자가 정합니다 — 여기서는 <b>입실 메모와 퇴실 메모만</b> 고치고 [저장]을 누르면 그 메모만 저장됩니다.</p>
     </div>
     <div class="bar">
       <div class="f mo"><label for="cDate">청소배정일</label><div class="mpick"><button class="btn" type="button" id="cPrev" aria-label="전날">‹</button><input id="cDate" type="date"><button class="btn" type="button" id="cNext" aria-label="다음날">›</button></div></div>
@@ -550,7 +556,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-11-29c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-11-29d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -590,7 +596,8 @@ var API=(!DEMO&&!GAS&&(store('api')||APP_API))||'';                             
 var LIVE=!!(GAS||API);
 var ROLE=store('role')||'',LOGIN_ROLE=store('loginRole')||'';   // LOGIN_ROLE: 역할별 접속 주소(?role=cleaner|manager|owner)
 var PIN=ROLE==='manager'?{mgr:1,id:store('mid')||'',pw:store('mpw')||''}:ROLE==='owner'?{own:1,id:store('mid')||'',pw:store('mpw')||''}:(store('pin')||'');
-var OWNER=!DEMO&&ROLE==='owner',OWN={hotel:'',room:'',rooms:[],hotels:[]},LIMITED=!DEMO&&(ROLE==='owner'||ROLE==='manager');   // LIMITED: 소유주·매니저 — 청소안함·정산 설정 숨김   // 객실 소유주: 새 예약(본인 호실 고정) · 예약검색(카드) · 객실별 정산서   // 매니저는 아이디·PIN으로 서버 확인
+var OWNER=!DEMO&&ROLE==='owner',OWN={hotel:'',room:'',rooms:[],hotels:[]},LIMITED=!DEMO&&(ROLE==='owner'||ROLE==='manager');
+var CMGR=!DEMO&&ROLE==='manager';   // 매니저의 청소배정: 현황판만 보기 + 입실·퇴실 메모만 고치기 (배정·지시서·공실점검 없음)   // LIMITED: 소유주·매니저 — 청소안함·정산 설정 숨김   // 객실 소유주: 새 예약(본인 호실 고정) · 예약검색(카드) · 객실별 정산서   // 매니저는 아이디·PIN으로 서버 확인
 var S={};   // 시트 데이터 {이름:{header,rows:[{r,v}]}}
 function rows(n){return (S[n]&&S[n].rows)||[]}
 // ───────── 색인 ─────────
@@ -2597,7 +2604,9 @@ function pUpdGo(mode,btn,upd,go,items){
 
 // ───────── 청소배정 ─────────
 var CS={},CMEMO={},CNOTE={};   // 저장 버튼을 누르기 전까지 화면에서 고친 값 (담당자·이불 / 예약 메모 / 공지)
-function cDirty(){var d=$('#cDate').value,n=0;cleanTasks().forEach(function(t){if(t.st.cleaner!==(t.rec?t.rec.v[1]:'')||t.st.bed!==t.st.bed0||t.st.own!==t.st.own0||t.st.mv!=null||t.st.mvx)n++});return n+Object.keys(CMEMO).length+Object.keys(CNOTE).length+Object.keys(CRM).length}
+function cDirty(){var d=$('#cDate').value,n=0;
+  if(CMGR)return Object.keys(CMEMO).length+Object.keys(CRM).length;   // 매니저가 고칠 수 있는 것은 입실·퇴실 메모뿐입니다
+  cleanTasks().forEach(function(t){if(t.st.cleaner!==(t.rec?t.rec.v[1]:'')||t.st.bed!==t.st.bed0||t.st.own!==t.st.own0||t.st.mv!=null||t.st.mvx)n++});return n+Object.keys(CMEMO).length+Object.keys(CNOTE).length+Object.keys(CRM).length}
 function showDirty(){var n=cDirty(),b=$('#cSave');b.textContent=n?'저장 ('+n+'건 변경)':'저장';b.classList.toggle('warn',!!n);$('#cDirtyNote').textContent=n?'저장하지 않은 변경이 '+n+'건 있습니다. 다 고친 뒤 [저장]을 누르세요.':''}
 function leaveOk(){return !cDirty()||confirm('저장하지 않은 변경이 있습니다. 저장하지 않고 이동할까요?')}  // 객실별 담당자·인원 선택값
 function cleanDay(v){return String(v[R.cmove]||'')||v[R.co]}   // 청소를 하는 날 (이월일이 있으면 그 날)
@@ -2667,7 +2676,7 @@ function prepShort(t,d){var n=t.inn;if(!n||t.def)return '';
     if(base){pt=twOf(t.hotel,base);pw=waOf(t.hotel,base)}}
   var a=Math.max(0,(Number(t.towel)||0)-pt),b=Math.max(0,(Number(t.water)||0)-pw);
   return [a?'수건 '+a+'장':'',b?'물 '+b+'개':''].filter(Boolean).join(' ')+(a||b?' 추가':'')}
-var VAC=store('cVac')==='Y';
+var VAC=!CMGR&&store('cVac')==='Y';   // 매니저 화면에는 공실점검 단추가 없습니다
 function vacBtn(){var b=$('#cVac');if(!b)return;b.classList.toggle('pri',VAC);b.setAttribute('aria-pressed',VAC?'true':'false');b.textContent=VAC?'공실점검 켜짐':'공실점검'}
 function cSortDefault(h){var v=store('cSort|'+(h||'*'));return v||(h==='마리나베이'?'asc':'desc')}
 function cWhoLine(ts){   // 저장된 배정 기준 담당자별 청소(퇴실 있는 객실) 수
@@ -2684,7 +2693,9 @@ function renderClean(){
   if(!$('#cDate').value)return;
   if(resNeedAll(addDays($('#cDate').value,-30),renderClean))return;   // 받아 둔 기간보다 지난 날짜를 고르면 지난 예약도 받아 와서 다시 그림
   CADM=!DEMO&&LIVE&&!ROLE&&store('role')!=='cleaner'&&store('role')!=='manager'&&store('role')!=='owner';
-  $('#cHotel').innerHTML=opts(hotels(),$('#cHotel').value,'전체');
+  var hsR=hotels(),hR=$('#cHotel').value;
+  if(CMGR){if(hsR.indexOf(hR)<0)hR=hsR[0]||'';$('#cHotel').innerHTML=opts(hsR,hR);$('#cHotel').value=hR;$('#cHotel').disabled=hsR.length<2}   // 매니저는 '전체'가 없습니다 — 맡은 호텔만
+  else $('#cHotel').innerHTML=opts(hsR,hR,'전체');
   $('#cAll').innerHTML=cleanerOpts($('#cHotel').value,'','선택 안 함');
   var ts=cleanTasks(),d=$('#cDate').value,dl=(+d.slice(5,7))+'월 '+(+d.slice(8))+'일 ('+WD[pd(d).getDay()]+')',hn=$('#cHotel').value||'전체 호텔';
   $('#cT1').textContent='청소배정 · '+dl+' · '+hn;$('#cT2').textContent='청소 현황판 · '+dl+' · '+hn;
@@ -2811,7 +2822,10 @@ function cleanLoad(){   // 청소배정 화면을 열 때 한 번: 저장해 둔
     if(!dirty)dropPending($('#cDate').value);   // 고치던 중이 아니면 받아 온 배정으로 화면을 다시 맞춤
     if(store('tab')==='clean')renderClean()})
     .catch(function(e){if(!S['청소실적'])$('#cList').innerHTML='<div class="empty err">저장된 배정을 불러오지 못했습니다: '+esc(errText(e))+'</div>'})}
-function openClean(){$('#cDate').value=ymd(new Date());var h=defHotel();$('#cHotel').innerHTML=opts(hotels(),h,'전체');$('#cHotel').value=h;$('#cSort').value=cSortDefault(h)}   // 메뉴를 열면 오늘·새 예약 기본 호텔
+function openClean(){$('#cDate').value=ymd(new Date());var hs=hotels(),h=defHotel()||hs[0]||'';
+  if(CMGR){if(hs.indexOf(h)<0)h=hs[0]||'';$('#cHotel').innerHTML=opts(hs,h);$('#cHotel').value=h;$('#cHotel').disabled=hs.length<2}   // 매니저: 맡은 호텔만, '전체' 없음 (한 곳이면 바꿀 수 없음)
+  else{$('#cHotel').innerHTML=opts(hs,h,'전체');$('#cHotel').value=h}
+  $('#cSort').value=cSortDefault($('#cHotel').value)}   // 메뉴를 열면 오늘·새 예약 기본 호텔
 // ───────── 청소 현황판: 호텔 전체 객실 상황(재실·공실·청소·입실)을 한 표로 보면서 담당자 지정 ─────────
 var BST={'청소':'b-clean','입실':'b-in','재실':'b-stay','공실':'b-vac','자가':'b-self','소유주':'b-own'};
 function boardRows(h,d,ts){
@@ -2846,7 +2860,7 @@ function boardRows(h,d,ts){
 }
 function bMemo(chips,v,kind,h,rm){   // 현황판 메모 칸 — 관리자는 모든 객실에 바로 적을 수 있음
   var sp=function(m){return '<span'+(m.red?' class="red"':'')+'>'+esc(m.t)+'</span>'};
-  if(!CADM)return chips.map(sp).join('');
+  if(!CADM&&!CMGR)return chips.map(sp).join('');   // 매니저도 입실·퇴실 메모는 고칠 수 있습니다
   var rest=chips.filter(function(m){return !m.memo}).map(sp).join('');
   return rest+(v?mmBox(v,kind):rmBox(h,rm,kind))}   // 예약이 있으면 그 예약 메모, 없으면 객실 메모
 function renderBoard(ts){
@@ -2858,17 +2872,20 @@ function renderBoard(ts){
       '<tr class="bh2"><th>상태</th><th>수건</th><th>물</th><th>다음<br>입실일</th><th>입실<br>인원</th><th>숙박<br>수</th><th>퇴실일</th><th>퇴실<br>인원</th></tr>';
     var body=rs.map(function(r,i){var t=r.task,keeper='';
       if(t){if(r.owner)keeper='<span class="kown">소유주 직접</span>';
+        else if(CMGR){var colM=t.st.cleaner?cleanerColor(t.st.cleaner):'';keeper=t.st.cleaner?'<span class="kfix" style="background:'+tint(colM,'55')+'">'+esc(t.st.cleaner)+'</span>':'<span class="kfix unas">미배정</span>'}   // 매니저는 보기만
         else{var col=t.st.cleaner?cleanerColor(t.st.cleaner):'';var uns=t.st.cleaner!==(t.rec?t.rec.v[1]:'');keeper='<select class="ksel'+(t.st.cleaner?'':' unas')+(uns?' unsv':'')+'" data-k="'+esc(t.key)+'"'+(col?' style="background:'+tint(col,'55')+'"':'')+(uns?' title="저장 전"':'')+'>'+cleanerOpts(h,t.st.cleaner,'미배정',true)+'</select>'}}
       var rcol=r.st==='청소'&&t&&t.st.cleaner&&!r.owner?cleanerColor(t.st.cleaner):'';   // 청소 행은 담당자 색
       return '<tr class="'+r.cls+(rcol?' b-who':'')+'"'+(rcol?' style="--who:'+pastel(rcol)+'"':'')+'><td class="n">'+(i+1)+'</td><td class="rm">'+esc(r.room)+'</td><td>'+r.st+'</td><td class="n">'+esc(r.towel==null?'':r.towel)+'</td><td class="n">'+esc(r.water==null?'':r.water)+'</td>'+
         '<td class="'+(r.nIn==='오늘'?'today':'')+'">'+esc(r.nIn)+'</td><td class="n">'+esc(r.nPpl)+'</td><td class="n">'+esc(r.nN)+'</td>'+
         '<td class="'+(r.pOut==='오늘'?'today':'')+'">'+esc(r.pOut)+'</td><td class="n">'+esc(r.pPpl)+'</td>'+
-        '<td class="kp">'+(t&&t.out&&!r.owner?'<select class="bsel'+(t.st.bed==='교체필요'?' swap':'')+'" data-k="'+esc(t.key)+'">'+opts(['일반이불','교체필요'],t.st.bed,'')+'</select>':'')+'</td>'+
+        '<td class="kp">'+(t&&t.out&&!r.owner&&CMGR?(t.st.bed==='교체필요'?'<b class="red">교체필요</b>':esc(t.st.bed||'')):'')+(t&&t.out&&!r.owner&&!CMGR?'<select class="bsel'+(t.st.bed==='교체필요'?' swap':'')+'" data-k="'+esc(t.key)+'">'+opts(['일반이불','교체필요'],t.st.bed,'')+'</select>':'')+'</td>'+
         '<td class="kp">'+keeper+'</td><td class="memo">'+bMemo(r.mi,r.inV,'in',h,r.room)+'</td><td class="memo">'+bMemo(r.mo,r.outV,'out',h,r.room)+'</td></tr>'}).join('');
     var hr=rows('호텔').find(function(x){return x.v[1]===h}),notice=hr?String(hr.v[15]||''):'';
     return '<div class="boardbox"><div class="scroll"><table class="board">'+head+body+'</table></div>'+
-      '<div class="notice"><textarea class="ntext" data-h="'+esc(h)+'" rows="5" placeholder="공지사항을 적으세요"'+(hr?'':' disabled')+'>'+esc(CNOTE[h]!=null?CNOTE[h]:notice)+'</textarea><div class="nview">'+esc(CNOTE[h]!=null?CNOTE[h]:notice)+'</div></div></div>'}).join('')+
-    '<p class="note no-print">상태: 청소=오늘 퇴실 · 입실=빈 객실에 오늘 입실 · 재실=머무는 중 · 공실=비어 있음. 5일 안에 다음 예약이 없으면 세팅은 호텔 기본 수량(관리 → 호텔), 입실정보는 \'기본\'. 키퍼를 고르면 바로 청소실적에 저장되고, 미배정으로 돌리면 지워집니다. 실적을 저장하지 않은 객실은 미배정으로 나옵니다. 교체필요=추가청소요금, 일반이불·빈칸=청소기본요금(빈칸은 인원으로 자동).</p>';
+      '<div class="notice"><textarea class="ntext" data-h="'+esc(h)+'" rows="5" placeholder="공지사항을 적으세요"'+(hr&&!CMGR?'':' disabled')+'>'+esc(CNOTE[h]!=null?CNOTE[h]:notice)+'</textarea><div class="nview">'+esc(CNOTE[h]!=null?CNOTE[h]:notice)+'</div></div></div>'}).join('')+
+    '<p class="note no-print">상태: 청소=오늘 퇴실 · 입실=빈 객실에 오늘 입실 · 재실=머무는 중 · 공실=비어 있음. 5일 안에 다음 예약이 없으면 세팅은 호텔 기본 수량(관리 → 호텔), 입실정보는 \'기본\'. '+
+      (CMGR?'키퍼·추가이불은 관리자가 정합니다 — 여기서는 보기만 됩니다. 입실 메모·퇴실 메모를 고친 뒤 [저장]을 누르면 그 메모만 저장됩니다.':'키퍼를 고르면 바로 청소실적에 저장되고, 미배정으로 돌리면 지워집니다. 실적을 저장하지 않은 객실은 미배정으로 나옵니다.')+
+      ' 교체필요=추가청소요금, 일반이불·빈칸=청소기본요금(빈칸은 인원으로 자동).</p>';
 }
 // 키퍼·이불 선택 → 청소실적에 바로 저장 (구분수동: 교체필요=추가, 일반이불=기본, 빈칸=인원으로 자동)
 function recItem(t){var d=$('#cDate').value,bed=t.st.bed||'',memo=[bed,(t.out&&t.out[R.memo])||''].filter(Boolean).join(' · ');
@@ -2953,8 +2970,27 @@ function autoGrow(el){el.style.height='auto';el.style.height=(el.scrollHeight+2)
 ['cSheet','cBoard'].forEach(function(id){['input','change'].forEach(function(ev){
   $('#'+id).addEventListener(ev,function(e){var el=e.target;if(!el.classList.contains('mm'))return;
     if(ev==='input')autoGrow(el);if(el.classList.contains('rm'))rmEdit(el);else mmEdit(el)})})});
+// 매니저의 [저장] — 입실·퇴실 메모만 보냅니다. 담당자·추가이불·공지는 화면에서 고칠 수 없고, 서버도 매니저의 청소실적 저장을 받지 않습니다.
+function mgrSaveMemo(d,h){
+  var memos=Object.keys(CMEMO).map(function(r){return {r:+r,v:{23:CMEMO[r]}}});
+  var rmG={};Object.keys(CRM).forEach(function(k){var q=k.split('|'),kk=q[0]+'|'+q[1]+'|'+q[2];
+    (rmG[kk]=rmG[kk]||{d:q[0],h:q[1],rm:q[2]})[q[3]]=CRM[k]});
+  var stamp=(function(){var z=new Date(),pz=function(n){return (n<10?'0':'')+n};return ymd(z)+' '+pz(z.getHours())+':'+pz(z.getMinutes())})();
+  var rmems=Object.keys(rmG).map(function(kk){var o=rmG[kk];
+    var ex=rows('객실메모').find(function(r){return String(r.v[0]).slice(0,10)===o.d&&r.v[1]===o.h&&String(r.v[2])===String(o.rm)});
+    return {r:ex?ex.r:null,v:{1:o.d,2:o.h,3:String(o.rm),
+      4:o['in']!=null?o['in']:(ex?String(ex.v[3]||''):''),
+      5:o['out']!=null?o['out']:(ex?String(ex.v[4]||''):''),6:stamp}}});
+  if(!memos.length&&!rmems.length){toast('저장할 내용이 없습니다');return}
+  var b=this,p=Promise.resolve();b.disabled=true;b.textContent='저장 중…';
+  if(memos.length)p=p.then(function(){return call('saveRows','예약',memos).then(function(x){S['예약']=x;CMEMO={}})});
+  if(rmems.length)p=p.then(function(){return call('saveRows','객실메모',rmems).then(function(x){S['객실메모']=x;CRM={}})});
+  p.then(function(){renderClean();toast(md(d)+(h?' '+h:'')+' 메모를 저장했습니다 · '+(memos.length+rmems.length)+'건')})
+   .catch(function(e){toast('저장하지 못했습니다: '+(e&&e.message||e))}).then(function(){b.disabled=false;b.textContent='저장';showDirty()})}
 $('#cSave').onclick=function(){   // 한 번에 저장: 이 날짜·호텔 청소실적(지우고 다시) + 지시서 메모 + 공지사항
-  var d=$('#cDate').value,h=$('#cHotel').value,all=cleanTasks(),ts=all.filter(function(t){return t.st.on&&!ownerCleans(t)});
+  var d=$('#cDate').value,h=$('#cHotel').value;
+  if(CMGR)return mgrSaveMemo.call(this,d,h);   // 매니저는 입실·퇴실 메모만 저장합니다 (청소실적은 서버에서도 막혀 있습니다)
+  var all=cleanTasks(),ts=all.filter(function(t){return t.st.on&&!ownerCleans(t)});
   ts.forEach(function(t){if(!t.st.cleaner&&t.type==='in'){var m=defaultMgr(t.hotel);if(m)t.st.cleaner=m}});   // 입실 준비만 있는 객실은 관리자 기본 배정 (수당 0원)
   ts=ts.filter(function(t){return t.st.mv==null&&!t.st.mvx});   // 이월로 고른 객실은 그날 청소실적을 만들지 않음
   var miss=ts.filter(function(t){return !t.st.cleaner});ts=ts.filter(function(t){return t.st.cleaner});   // 담당자 없는 객실은 미배정으로 남김
@@ -4186,7 +4222,9 @@ function boot(){
   var base=['호텔','객실','플랫폼','청소비요율','수건규칙','예약','청소담당자','수당특별'];   // 청소실적(가장 큼)은 청소배정 화면을 열 때 받음
   if(!ROLE||ROLE==='manager')base.push('객실타입');   // 놀 허수 객실(코지 01·02) 배정·놀호텔 호실 추천
   if(!DEMO&&(ROLE==='manager'||ROLE==='owner')){   // 매니저·소유주: 새 예약 · 예약검색 · 객실정산 메뉴만
-    document.querySelectorAll('nav.tabs button').forEach(function(b){if(['clean','pay','admin'].indexOf(b.dataset.t)>=0){b.hidden=true;b.style.display='none'}});
+    var hideT=CMGR?['pay','admin']:['clean','pay','admin'];   // 매니저는 청소배정을 '보기'로 씁니다 (소유주는 그대로 숨김)
+    document.querySelectorAll('nav.tabs button').forEach(function(b){if(hideT.indexOf(b.dataset.t)>=0){b.hidden=true;b.style.display='none'}});
+    if(CMGR)document.body.classList.add('cw-mgr');
     if(!$('#mgOut')){var ob=document.createElement('button');ob.className='iconbtn';ob.id='mgOut';ob.type='button';ob.textContent='로그아웃';ob.onclick=logoutAll;$('#reload').parentNode.insertBefore(ob,$('#reload'))}
   }
   return bootLoad(base).then(function(){
