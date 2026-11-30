@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 객실관리 문자 중계 서버 설치 — 우분투(22.04/24.04) 기준, 오라클 클라우드 무료 서버에서 씁니다.
+# 객실관리 문자 중계 서버 설치 — 우분투(22.04/24.04) 기준.
+# AWS Lightsail 서울 / 오라클 클라우드 / 국내 VPS 어디서나 같은 방법으로 씁니다.
 #
 #   curl -fsSL https://beautifulsokcho.github.io/pms/relay.sh -o relay.sh
 #   less relay.sh          # 내용을 한 번 보고
@@ -36,6 +37,12 @@ echo iptables-persistent iptables-persistent/autosave_v4 boolean false | debconf
 echo iptables-persistent iptables-persistent/autosave_v6 boolean false | debconf-set-selections
 apt-get update -qq
 apt-get install -y -qq curl ca-certificates nodejs debian-keyring debian-archive-keyring apt-transport-https iptables-persistent >/dev/null
+NODEMAJ=$(node -v 2>/dev/null | sed 's/^v//' | cut -d. -f1)
+if [ -z "${NODEMAJ:-}" ] || [ "$NODEMAJ" -lt 16 ] 2>/dev/null; then
+  echo "  배포판 Node가 낡았습니다(${NODEMAJ:-없음}) → Node 20을 받습니다"   # 우분투 22.04는 Node 12를 줍니다
+  curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null 2>&1
+  apt-get install -y -qq nodejs >/dev/null
+fi
 node -v >/dev/null 2>&1 || die "Node 설치에 실패했습니다."
 echo "  Node $(node -v)"
 
@@ -53,8 +60,9 @@ for p in 80 443; do
 done
 netfilter-persistent save >/dev/null 2>&1 || true
 echo "  서버 안쪽은 열었습니다."
-echo "  ※ 오라클 콘솔에서도 열어야 합니다 — 네트워킹 → 가상 클라우드 네트워크 → 서브넷 → 보안 목록 →"
-echo "     수신 규칙 추가: 소스 0.0.0.0/0 · TCP · 대상 포트 80,443 (두 줄 또는 '80,443')"
+echo "  ※ 클라우드 콘솔에서도 열어야 합니다 (서버 안에서는 못 합니다)"
+echo "     Lightsail : 인스턴스 → 네트워킹 → IPv4 방화벽 → 규칙 추가 → HTTP(80) · HTTPS(443)"
+echo "     오라클    : 네트워킹 → 가상 클라우드 네트워크 → 서브넷 → 보안 목록 → 수신 규칙 0.0.0.0/0 TCP 80,443"
 
 say "4/7 · 중계 프로그램 설치"
 mkdir -p "$DIR"
@@ -126,7 +134,7 @@ say "7/7 · 결과"
 if [ "$OKEXT" = "1" ]; then
   printf '\033[1;32m  중계 서버가 섰습니다.\033[0m\n'
 else
-  printf '\033[1;31m  아직 바깥에서 닿지 않습니다.\033[0m 거의 대부분 오라클 콘솔의 보안 목록에서 80·443을 안 열어서입니다.\n'
+  printf '\033[1;31m  아직 바깥에서 닿지 않습니다.\033[0m 거의 대부분 클라우드 콘솔의 방화벽에서 80·443을 안 열어서입니다 (3/7 단계 참고).\n'
   printf '  열고 나서 이 줄로 다시 확인하세요:  curl https://%s/healthz\n' "$HOST"
   printf '  인증서 상태 보기:  sudo journalctl -u caddy -n 30 --no-pager\n'
 fi
