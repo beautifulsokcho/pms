@@ -43,7 +43,7 @@ function doPost(e) {
   var out;
   try {
     var req = JSON.parse(e.postData.contents);
-    var fns = { ping: ping, getData: getData, saveRows: saveRows, report: report, syncAirbnb: syncAirbnb, autoSync: autoSync, myClean: myClean, myPin: myPin, myHistory: myHistory, myPay: myPay, myRoom: myRoom, mySave: mySave, myPhoto: myPhoto, ownerPin: ownerPin, ocrImage: ocrImage, smsConfig: smsConfig, smsTest: smsTest, smsSend: smsSend, gwPull: gwPull, gwPhone: gwPhone, gwContacts: gwContacts, gwNoti: gwNoti, gwDone: gwDone, gwInbox: gwInbox, smsInbox: smsInbox, smsInboxClear: smsInboxClear, smsBlock: smsBlock, smsFwdOwner: smsFwdOwner, smsReply: smsReply, smsNow: smsNow, smsConnect: smsConnect, mailSamples: mailSamples, mailRun: mailRun, mailPending: mailPending, mailDone: mailDone, integrated: integrated, exportXlsx: exportXlsx, codeInfo: codeInfo, codeUpdate: codeUpdate, roomCheck: roomCheck, smsAsk: smsAsk, smsAskDo: smsAskDo, nolCheck: nolCheck, nolUndo: nolUndo, chatRooms: chatRooms, chatRead: chatRead, chatSay: chatSay, myChat: myChat, myChatNew: myChatNew, hello: hello, installSms: installSms, smsLogList: smsLogList, blockOk: blockOk, occCheck: occCheck, weekReport: weekReport, ruleCheck: ruleCheck, rtCheck: rtCheck, resVer: resVer, noteTidy: noteTidy, priceHint: priceHint, replyTpl: replyTpl, brief: brief, briefSend: briefSend, admCard: admCard, admCardSave: admCardSave, admCardPhoto: admCardPhoto, admCardAdd: admCardAdd, notiRetry: notiRetry };
+    var fns = { ping: ping, getData: getData, saveRows: saveRows, report: report, syncAirbnb: syncAirbnb, autoSync: autoSync, myClean: myClean, myPin: myPin, myHistory: myHistory, myPay: myPay, myRoom: myRoom, mySave: mySave, myPhoto: myPhoto, ownerPin: ownerPin, ocrImage: ocrImage, smsConfig: smsConfig, smsTest: smsTest, smsSend: smsSend, smsRetryFailed: smsRetryFailed, gwPull: gwPull, gwPhone: gwPhone, gwContacts: gwContacts, gwNoti: gwNoti, gwDone: gwDone, gwInbox: gwInbox, smsInbox: smsInbox, smsInboxClear: smsInboxClear, smsBlock: smsBlock, smsFwdOwner: smsFwdOwner, smsReply: smsReply, smsNow: smsNow, smsConnect: smsConnect, mailSamples: mailSamples, mailRun: mailRun, mailPending: mailPending, mailDone: mailDone, integrated: integrated, exportXlsx: exportXlsx, codeInfo: codeInfo, codeUpdate: codeUpdate, roomCheck: roomCheck, smsAsk: smsAsk, smsAskDo: smsAskDo, nolCheck: nolCheck, nolUndo: nolUndo, chatRooms: chatRooms, chatRead: chatRead, chatSay: chatSay, myChat: myChat, myChatNew: myChatNew, hello: hello, installSms: installSms, smsLogList: smsLogList, blockOk: blockOk, occCheck: occCheck, weekReport: weekReport, ruleCheck: ruleCheck, rtCheck: rtCheck, resVer: resVer, noteTidy: noteTidy, priceHint: priceHint, replyTpl: replyTpl, brief: brief, briefSend: briefSend, admCard: admCard, admCardSave: admCardSave, admCardPhoto: admCardPhoto, admCardAdd: admCardAdd, notiRetry: notiRetry };
     if (!fns[req.fn]) throw new Error('알 수 없는 요청입니다: ' + req.fn);
     out = { result: fns[req.fn].apply(null, [req.pin].concat(req.args || [])) };
   } catch (err) {
@@ -3377,6 +3377,57 @@ function smsReply(pin, to, text) {   // 관리자: 문자함에서 답장 → �
   smsSendRaw_(to, text, { col: 'reply' });
   return { ok: true };
 }
+// ── 발송 「실패」를 알립니다 (2026-11-30: 14시간 동안 11건이 실패했는데 아무도 몰랐습니다) ──
+// smsWatch는 '대기·전송중'만 봤습니다. 폰이 또박또박 '실패'를 돌려주면 줄은 거기서 끝나고,
+// 손님이 "문자 못 받았다"고 할 때까지 아무 데도 뜨지 않았습니다.
+var SMS_FAIL_H_ = 48;   // 최근 48시간 안의 실패만
+function smsFail_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName('문자대기');
+  if (!sh || sh.getLastRow() < 2) return [];
+  var now = new Date(), vv = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues(), out = [];
+  vv.forEach(function (x) {
+    if (String(x[4]) !== '실패') return;
+    var t = gwTime_(x[1] instanceof Date ? Utilities.formatDate(x[1], tz_(), 'yyyy-MM-dd HH:mm:ss') : x[1]);
+    if (!t || now - t > SMS_FAIL_H_ * 3600000) return;
+    out.push({ at: String(x[1]).slice(0, 16), to: telKey_(String(x[2])), why: String(x[7] || '').slice(0, 60),
+      what: String(x[3] || '').replace(/\s+/g, ' ').slice(0, 34) });
+  });
+  return out.slice(-30);
+}
+function smsFailWarn_(fails) {   // 문자함 「알림」 + 메일 (6시간에 한 번, 같은 내용이면 다시 안 알림)
+  if (!fails.length) return;
+  var p = PropertiesService.getScriptProperties();
+  var sig = fails.length + '|' + (fails[fails.length - 1] || {}).at;
+  if (p.getProperty('SMS_FAIL_SIG') === sig) return;
+  if (+new Date() - +(p.getProperty('SMS_FAIL_AT') || 0) < 6 * 3600000) return;
+  p.setProperty('SMS_FAIL_SIG', sig); p.setProperty('SMS_FAIL_AT', String(+new Date()));
+  var why = {}; fails.forEach(function (f) { why[f.why] = (why[f.why] || 0) + 1; });
+  var lines = ['[문자 발송 실패] ' + fails.length + '건 — 손님에게 안 갔습니다'];
+  Object.keys(why).forEach(function (k) { lines.push('■ ' + (k || '(까닭 없음)') + ' — ' + why[k] + '건'); });
+  if (/SecurityException|getGroupIdLevel1|permission/i.test(Object.keys(why).join(' ')))
+    lines.push('→ 발송 폰의 객실알람 앱에 「전화」 권한이 없을 때 나는 오류입니다. 폰 설정 → 애플리케이션 → 객실알람 → 권한에서 전화를 허용해 주세요.');
+  fails.slice(-10).forEach(function (f) { lines.push('· ' + f.at + ' · ' + f.to + ' · ' + f.what); });
+  lines.push('→ 고친 뒤 관리 → 문자 설정에서 [실패한 문자 다시 보내기]를 누르세요.');
+  try { inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '문자 발송 실패']); } catch (e) { }
+  try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '[객실관리] 문자 발송 실패 ' + fails.length + '건', lines.join('\n')); } catch (e) { }
+}
+// 고친 뒤 실패한 줄을 다시 '대기'로 — 결과·오류 칸을 비워 폰이 다시 가져갑니다
+function smsRetryFailed(pin, hours) {
+  checkPin_(pin); adminOnly_();
+  var sh = SpreadsheetApp.getActive().getSheetByName('문자대기');
+  if (!sh || sh.getLastRow() < 2) return { n: 0 };
+  var now = new Date(), h = Math.min(Math.max(Number(hours) || 24, 1), 168);
+  var vv = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues(), n = 0;
+  vv.forEach(function (x, i) {
+    if (String(x[4]) !== '실패') return;
+    var t = gwTime_(x[1] instanceof Date ? Utilities.formatDate(x[1], tz_(), 'yyyy-MM-dd HH:mm:ss') : x[1]);
+    if (!t || now - t > h * 3600000) return;
+    sh.getRange(i + 2, 5, 1, 4).setValues([['대기', '', '', '']]); n++;
+  });
+  if (n) { try { fcmWake_('sms'); } catch (e) { } }
+  return { n: n };
+}
 function smsWatch() {   // 시간 트리거(1시간마다): 폰 앱이 오래 확인하지 않거나 해외 로밍으로 멈췄는데 보낼 문자가 쌓이면 관리자에게 메일 (6시간에 한 번)
   var c = smsCfg_(); if (!c.on || c.via !== 'app') return;
   var p = PropertiesService.getScriptProperties(), sh = SpreadsheetApp.getActive().getSheetByName('문자대기'); if (!sh || sh.getLastRow() < 2) return;
@@ -3394,6 +3445,7 @@ function smsWatch() {   // 시간 트리거(1시간마다): 폰 앱이 오래 �
         + '\n\n구글시트 「문자대기」 시트에서 상태·오류 칸을 확인해 주세요.');
     }
   }
+  try { smsFailWarn_(smsFail_()); } catch (e) { }   // 폰이 '실패'를 돌려준 줄 — 쌓인 채 조용했던 자리
   if (!old) return;
   var seen = p.getProperty('GW_SEEN') || '', st = {}; try { st = JSON.parse(p.getProperty('GW_STATE') || '{}'); } catch (e) { }
   var gone = !seen || now - gwTime_(seen) > 60 * 60000;
@@ -5445,7 +5497,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-11-29.c537f303';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-01.b9938acb';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6171,6 +6223,7 @@ function briefData_() {
   try { d.dup = dupRes_(); } catch (e) { d.dup = []; d.err.push('예약 중복: ' + (e && e.message || e)); }
   try { d.cols = colsCheck_(); } catch (e) { d.cols = []; d.err.push('시트 열: ' + (e && e.message || e)); }
   try { d.cwp = cwPpl_(false); } catch (e) { d.cwp = []; d.err.push('청소 인원: ' + (e && e.message || e)); }
+  try { d.smsf = smsFail_(); } catch (e) { d.smsf = []; d.err.push('문자 실패: ' + (e && e.message || e)); }
 
   // ⑤ 만실 임박 — 앞으로 2주
   try {
@@ -6216,7 +6269,7 @@ function briefData_() {
 
   // 보낼지 말지는 '처리하면 사라지는 것'만으로 셈 — 쌓여 있는 알림·만실·주소록은 보여만 줌
   d.todo = d.cleanNo.length + d.cleanMiss.length + d.blk.length + d.open.length + d.pend
-         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length + (d.cwp || []).length;
+         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length + (d.cwp || []).length + (d.smsf || []).length;
   return d;
 }
 function briefLine_(label, list, max) {   // '제목 n건' + 줄바꿈 목록 (너무 길면 '…외 n건')
@@ -6240,6 +6293,8 @@ function briefText_(d) {
     L.push((x.over ? '■ ⚠ 시트 한도 넘음: ' : '■ 시트 한도 임박: ') + x.sheet + ' ' + x.last + '행 / 수식은 ' + x.limit + '행까지 (' + x.at + ')'
       + (x.over ? ' — 그 뒤 줄이 계산에서 빠집니다. 바로 알려 주세요.' : ''));
   });
+  if ((d.smsf || []).length) L.push(briefLine_('■ ⚠ 손님에게 안 간 문자 (발송 실패 — 관리 → 문자 설정에서 [실패한 문자 다시 보내기])',
+    d.smsf.slice(-10).map(function (x) { return x.at + ' · ' + x.to + ' · ' + x.what + (x.why ? ' — ' + x.why : ''); })));
   if ((d.cwp || []).length) L.push(briefLine_('■ ⚠ 지난 청소의 인원이 예약과 다름 (수당·교체필요가 틀립니다 — 청소배정에서 그날을 열어 다시 저장하세요)',
     d.cwp.map(function (x) { return x.day + ' ' + x.hotel + ' ' + x.room + '호 · 실적 ' + (x.was === '' ? '(빈칸)' : x.was + '명') + ' → 예약 ' + x.now + '명'; })));
   (d.cols || []).forEach(function (x) {   // 제목줄은 늘었는데 앱이 받는 열 수가 그대로면 그 칸은 앱에서 통째로 안 보입니다
