@@ -1,6 +1,6 @@
 {
-  "code": 20,
-  "name": "2.0",
+  "code": 21,
+  "name": "2.1",
   "url": "https://beautifulsokcho.github.io/pms/roomsend.apk",
-  "note": "발송 전용 앱 분리"
+  "note": "전화 권한 추가 — 듀얼심 폰에서 문자 발송이 전부 실패하던 문제를 고쳤습니다. 설치 뒤 「전화」 권한을 꼭 허용해 주세요."
 }
