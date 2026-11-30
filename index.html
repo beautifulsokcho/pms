@@ -567,7 +567,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-01a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-01b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3665,9 +3665,22 @@ function smsPanel(){var box=$('#aExtra');   // 문자 설정: 객실문자 앱(�
   if(DEMO){$('#smsForm').innerHTML='<p class="note">예시 데이터에서는 문자 설정을 쓸 수 없습니다.</p>';return}
   var draw=function(st){var gs=st.gwState||{},url=API||st.url||'',ok=st.via==='app'&&st.gwToken;
     var setup='roomalarm://setup?u='+encodeURIComponent(url)+'&t='+encodeURIComponent(st.gwToken||'');
-    var stat=!ok?'<span class="err">아직 연결 전 — [저장]을 누른 뒤 [폰 앱에 연결]</span>':
+    var api=st.via==='solapi';
+    var stat=api?('<b>솔라피 API로 보냅니다</b> (폰 없이 · 폰 앱은 쉽니다)'+(st.hasKey?' · API Key …'+esc(st.keyTail||''):' · <span class="err">API Key가 없습니다</span>')
+        +(st.balance!=null?' · 잔액 <b>'+Number(st.balance).toLocaleString()+'원</b>'+(Number(st.balance)<1000?' <span class="err">(충전하세요)</span>':''):st.balErr?' · <span class="err">잔액을 못 읽음: '+esc(st.balErr)+'</span>':'')
+        +' · 대기 '+(st.gwWait||0)+'건')
+      :!ok?'<span class="err">아직 연결 전 — [저장]을 누른 뒤 [폰 앱에 연결]</span>':
       '폰 앱 마지막 확인 <b>'+esc(st.gwSeen||'없음')+'</b>'+(gs.paused?' · <span class="err">해외 로밍으로 멈춤</span>':'')+(gs.battery!=null&&gs.battery>=0?' · 배터리 '+esc(gs.battery)+'%':'')+' · 대기 '+(st.gwWait||0)+'건';
     $('#smsForm').innerHTML=(st.on?'':'<p class="err"><b>⚠ 자동 발송이 꺼져 있습니다</b> — 아래 「자동 발송」을 체크하고 [저장]을 누르세요. 그동안 예약 문자가 나가지 않았습니다.</p>')+'<p>'+stat+'</p>'+
+      '<div class="form"><div class="f"><label for="smsVia">보내는 길</label><select id="smsVia"><option value="app"'+(api?'':' selected')+'>폰 앱 (요금 없음 · 폰이 켜져 있어야 함)</option><option value="solapi"'+(api?' selected':'')+'>솔라피 API (폰 없이 · 단문 13원 장문 29원)</option></select></div>'+
+      '<div class="f full"><p class="note">해외에 계시거나 폰을 쓸 수 없을 때 API로 바꾸면 폰 없이 문자가 나갑니다. 다만 <b>손님이 보낸 문자·전화는 받지 못합니다</b> (문자함·회송·답장은 폰 앱 전용). 돌아오시면 다시 「폰 앱」으로 바꾸세요.</p></div></div>'+
+      '<div id="apiBox" style="display:'+(api?'':'none')+'">'+
+        '<div class="form"><div class="f"><label for="apKey">API Key</label><input id="apKey" autocomplete="off" placeholder="'+(st.hasKey?'등록됨 (…'+esc(st.keyTail||'')+') — 바꿀 때만 입력':'솔라피 → 개발/연동 → API Key 관리')+'"></div>'+
+        '<div class="f"><label for="apSec">API Secret</label><input id="apSec" type="password" autocomplete="off" placeholder="'+(st.hasKey?'등록됨 — 바꿀 때만 입력':'Key를 만들 때 한 번만 보입니다')+'"></div>'+
+        '<div class="f"><label for="apFrom">발신번호 <span class="note">(솔라피에 사전등록한 번호)</span></label><input id="apFrom" inputmode="tel" value="'+esc(st.from||'')+'" placeholder="01042254041"></div>'+
+        '<div class="f full"><p class="note">API Key·Secret은 구글 서버(스크립트 속성)에만 저장되고 화면에는 끝 4자리만 보입니다. 발신번호는 솔라피에서 <b>사전등록·승인</b>된 번호만 쓸 수 있습니다 (본인 명의 휴대전화는 문자 본인인증으로 바로 됩니다).</p></div></div>'+
+        '<div class="actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" id="apFlush" title="「문자대기」에 남아 있는 대기·실패 문자를 지금 API로 내보냅니다">대기 중인 문자 지금 보내기</button></div><div id="apOut"></div>'+
+      '</div>'+
       '<div class="form"><div class="f"><label for="gwFwd">회송 번호 <span class="note">(발신번호로 오는 문자메시지 수신)</span></label><select id="gwFwd">'+(function(){var L=(st.phones||[]).slice(),f=String(st.fwd||'');if(f&&!L.some(function(x){return x.n===f}))L.unshift({n:f,memo:''});return '<option value="">받지 않음</option>'+L.map(function(x){var t=x.n.length===11?x.n.slice(0,3)+'-'+x.n.slice(3,7)+'-'+x.n.slice(7):x.n;return '<option value="'+esc(x.n)+'"'+(x.n===f?' selected':'')+'>'+esc(t+(x.memo?' · '+x.memo:''))+'</option>'}).join('')})()+'</select></div></div>'+
       '<div class="form"><div class="f s"><label for="qzFrom">수면방해 금지 시작</label><input id="qzFrom" type="time" value="'+esc((st.quiet||{}).from||'')+'"></div>'+
       '<div class="f s"><label for="qzTo">금지 끝</label><input id="qzTo" type="time" value="'+esc((st.quiet||{}).to||'')+'"></div>'+
@@ -3698,9 +3711,19 @@ function smsPanel(){var box=$('#aExtra');   // 문자 설정: 객실문자 앱(�
       (ok?'<h4 class="cwh" style="margin-top:14px">다른 폰 앱 연결 <span class="note">(링크 문자를 받아 누르면 주소·비밀번호가 자동으로 들어감)</span></h4><div class="rpick" style="flex-wrap:wrap;max-width:460px"><select id="cnTo" style="flex:1 1 180px">'+(st.phones||[]).map(function(x){var t=x.n.length===11?x.n.slice(0,3)+'-'+x.n.slice(3,7)+'-'+x.n.slice(7):x.n;return '<option value="'+esc(x.n)+'">'+esc(t+(x.memo?' · '+x.memo:''))+'</option>'}).join('')+'</select><button class="btn pri" type="button" id="cnSend">연결 문자 보내기</button></div><p class="note" id="cnMsg">이 화면을 그 폰에서 열었다면 위 [폰 앱에 연결]만 누르면 됩니다.</p>':'')+
       (ok?'<details style="margin-top:8px"><summary class="note">연결 정보 (폰 앱에 직접 넣을 때)</summary><p class="note">서버 주소: <code style="word-break:break-all">'+esc(url)+'</code><br>연결 비밀번호: <code>'+esc(st.gwToken)+'</code></p><button class="btn" type="button" id="gwNewTok">연결 비밀번호 새로 만들기</button></details>':'')+
       '<p class="note" id="smsMsg"></p>';
+    if($('#smsVia'))$('#smsVia').onchange=function(){$('#apiBox').style.display=this.value==='solapi'?'block':'none'};
+    if($('#apFlush'))$('#apFlush').onclick=function(){var b2=this;b2.disabled=true;b2.textContent='보내는 중…';
+      call('gwFlush',48).then(function(r){
+        $('#apOut').innerHTML=!r||!r.n?'<p class="note">보낼 문자가 없습니다 (최근 48시간).</p>':
+          '<p>'+r.n+'건 중 <b>'+r.ok+'건</b> 보냈습니다'+(r.fail?' · <span class="err">'+r.fail+'건 실패</span>':'')+'</p><ul class="note">'+
+          (r.items||[]).map(function(x){return '<li>'+esc(x.to)+' · '+esc(x.what)+' — '+(x.ok?'보냄':'<span class="err">'+esc(x.why||'실패')+'</span>')+'</li>'}).join('')+'</ul>';
+      }).catch(function(e){$('#apOut').innerHTML='<p class="err">'+esc(errText(e))+'</p>'}).then(function(){b2.disabled=false;b2.textContent='대기 중인 문자 지금 보내기'})};
     $('#smsSave').onclick=function(){var b=this;b.disabled=true;
-      call('smsConfig',{via:'app',fwd:$('#gwFwd').value.trim(),on:$('#smsOn').checked,kw:$('#smsKw').value,blocks:$('#smsBlk').value,
-        quietFrom:$('#qzFrom').value,quietTo:$('#qzTo').value,quietAt:$('#qzAt').value})
+      var vv=$('#smsVia')?$('#smsVia').value:'app';
+      var cfg={via:vv,fwd:$('#gwFwd').value.trim(),on:$('#smsOn').checked,kw:$('#smsKw').value,blocks:$('#smsBlk').value,
+        quietFrom:$('#qzFrom').value,quietTo:$('#qzTo').value,quietAt:$('#qzAt').value};
+      if(vv==='solapi'){var kk=$('#apKey').value.trim(),ss2=$('#apSec').value.trim();if(kk)cfg.key=kk;if(ss2)cfg.secret=ss2;cfg.from=$('#apFrom').value.trim()}
+      call('smsConfig',cfg)
         .then(function(st2){toast('문자 설정을 저장했습니다');if(st2&&st2.on)smsOffBarHide();else smsOffBar();draw(st2)}).catch(function(e){b.disabled=false;$('#smsMsg').innerHTML='<span class="err">저장하지 못했습니다: '+esc(errText(e))+'</span>'})};
     if($('#askNow'))$('#askNow').onclick=function(){askTick(true)};
     if($('#smsLogBtn'))$('#smsLogBtn').onclick=function(){var b2=this;b2.disabled=true;b2.textContent='불러오는 중…';
