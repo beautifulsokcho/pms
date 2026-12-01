@@ -4674,6 +4674,18 @@ function notiPending_(mailList) {   // 호실을 몰라 자동등록이 안 된 
       if (mailFind_(ctx, function (v) { return !v[23] && mailYmd_(v[6]) === it.ci && (!hb || String(v[1]) === hb) && maskEq_(it.name, String(v[3] || '')); })) return;
     }
     if (it.resNo && mailFind_(ctx, function (v) { return String(v[50] || '').trim() === it.resNo || new RegExp('예약번호\\s*' + it.resNo + '(?!\\d)').test(String(v[21] || '')); })) return;   // 그 사이에 손으로 넣었으면 빼고
+    // 예약번호가 없거나(짧은 알림) 예약 줄에 안 적혀 있어도, 같은 호텔·입실일에 같은 이름이 이미 들어가 있으면 뺍니다.
+    // 알림의 이름은 가려져 올 때가 많으므로(변*윤 ↔ 변정윤) maskEq_로 양쪽 다 견줍니다.
+    // (2026-12-02: 519호 변정윤 예약이 배정까지 끝났는데도 '확인필요'가 계속 남던 자리)
+    var hbN = notiPlace_(ctx, it.place, '').hotel || '';
+    if (it.name && mailFind_(ctx, function (v) {
+      if (v[23] || mailYmd_(v[6]) !== it.ci) return false;
+      if (hbN && String(v[1]) !== hbN) return false;
+      var rn = String(v[3] || '').replace(/\s/g, ''), mn = String(it.name || '').replace(/\s/g, '');
+      if (!rn || !mn || !(rn === mn || maskEq_(mn, rn) || maskEq_(rn, mn))) return false;
+      var no = String(v[50] || '').trim() || (String(v[21] || '').match(/예약번호\s*(\d{10,})/) || [])[1] || '';
+      return !(no && it.resNo && no !== it.resNo);   // 번호가 둘 다 있고 서로 다르면 다른 예약 (같은 손님 두 방)
+    })) return;
     var pn = it.plat === '떠나요' ? '떠나요' : (notiPlace_(ctx, it.place, '').plat || '놀');
     var me = { no: it.resNo || '', ci: it.ci, co: it.co, name: it.name || '', plat: pn };
     if (cx.some(function (c) { return pendSame_(c, me); })) return;      // 그 뒤에 취소된 예약
@@ -5531,7 +5543,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-01.7012223d';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-02.19a8fa9d';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 

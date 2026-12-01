@@ -567,7 +567,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-01c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-02a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -2398,7 +2398,8 @@ function renderPaste(){
         '<span class="note">'+(x.code?'예약코드 '+esc(x.code)+' · ':'')+(isOwnAcct(x)?'<b>'+ownLab(x.hotel)+'</b> · 판매·입금 0'+(x.payout!==undefined?' (수령 '+won(x.payout)+')':'')+(x.own&&!/본\s*인/.test(x.note||'')?' · 리스팅 소유자 '+esc(x.host):'')+' · ':x.payout!==undefined?'수령 '+won(x.payout)+' (판매 '+won(v[R.sale])+' 환산) · ':x.sale!==undefined?'판매 '+won(x.sale)+' → 입금 '+won(v[R.fin])+' · ':'')+'수건 '+(v[R.towel]===''?'-':v[R.towel]+'장')+' · 청소비 '+(won(v[R.cfin])||'-')+'</span>'+
         (x.cancel?(dupOf(x)?'<button class="btn warn" type="button" data-p="cxl" style="margin-left:auto">기존 예약 취소'+(function(b){return ' ('+esc(b.v[R.hotel])+' '+esc(b.v[R.room])+' '+md(b.v[R.ci])+')'})(dupOf(x))+'</button>':''):
          x.room&&x.hotel&&x.ci&&dupOf(x)?'<button class="btn" type="button" data-p="upd" style="margin-left:auto">'+(x.roomPick&&String(dupOf(x).v[R.room])!==String(x.room)?'기존 예약을 '+esc(x.room)+'호로 옮겨 반영':'기존 예약에 반영')+'</button>':
-         overlaps(x).length?'<button class="btn warn" type="button" data-p="ovl" style="margin-left:auto">겹침 확인</button>':'<button class="btn" type="button" data-p="form" style="margin-left:auto">폼에서 수정</button>')+'</div></div>'}).join('');
+         overlaps(x).length?'<button class="btn warn" type="button" data-p="ovl" style="margin-left:auto">겹침 확인</button>':'<button class="btn" type="button" data-p="form" style="margin-left:auto">폼에서 수정</button>')+
+        (x.mailRow?'<button class="btn" type="button" data-p="seen" title="이미 처리한 건입니다. 예약은 건드리지 않고 이 카드만 없애고, 다음부터 「확인필요」에 올라오지 않습니다">확인함</button>':'')+'</div></div>'}).join('');
 }
 // 떠나요 상품명 → 고른 호실의 객실 Z열에 기억 (다음부터 자동 인식). 다른 호실로 바꾸면 앞에서 기억한 것은 지움
 function learnProduct(x){
@@ -2560,6 +2561,11 @@ $('#pasteOut').addEventListener('click',function(e){
     rx.hotel=rp.dataset.h;rx.room=rp.dataset.r;rx.roomPick=true;rx.unknownRoom=false;rx.roomGuess=false;delete rx.rtWhy;renderPaste();return}
   var chr=e.target.closest('[data-p=chroom]');if(chr){PASTE[+chr.closest('.pitem').dataset.i].pick=true;renderPaste();return}
   var okr=e.target.closest('[data-p=okroom]');if(okr){PASTE[+okr.closest('.pitem').dataset.i].roomGuess=false;renderPaste();return}
+  var sb=e.target.closest('[data-p=seen]');if(sb){var si=+sb.closest('.pitem').dataset.i,sx=PASTE[si];sb.disabled=true;   // 이미 처리한 건 — 예약은 그대로 두고 카드만 없앰
+    call('mailDone',[sx.mailRow]).then(function(){MAILIN=MAILIN.filter(function(y){return y.mailRow!==sx.mailRow});
+      var k=PASTE.indexOf(sx);if(k>=0)PASTE.splice(k,1);if(!PASTE.length)$('#pasteIn').value='';renderPaste();
+      if(MAILCNT){MAILCNT_AT=0;try{MAILCNT()}catch(e2){}}
+      toast('확인함으로 처리했습니다 — 다시 올라오지 않습니다')}).catch(function(e2){sb.disabled=false;toast(errText(e2))});return}
   var b=e.target.closest('[data-p=form]');if(b){var i=+b.closest('.pitem').dataset.i,x=PASTE[i];
     PASTE.splice(i,1);renderPaste();resForm(null,true,toResRow(x));$('#newBox').scrollIntoView({behavior:'smooth',block:'start'});return}
   var cb=e.target.closest('[data-p=cxl]');if(cb){var ci=+cb.closest('.pitem').dataset.i,cx=PASTE[ci];
