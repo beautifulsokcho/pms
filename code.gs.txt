@@ -4656,8 +4656,12 @@ function notiPending_(mailList) {   // 호실을 몰라 자동등록이 안 된 
     if (!/취소/.test(String(x[3] || '')) && it.kind !== 'cancel') return;
     cx.push({ no: it.resNo || '', ci: it.ci, co: it.co, name: it.name || '', plat: '' });
   });
+  // 같은 예약의 알림이 여러 줄일 때(놀이 두 번 보냄 · [다시 시도]로 한 줄 더) 카드는 하나로 묶습니다.
+  // 묶인 줄 번호를 카드에 모두 달아 둡니다 — 안 그러면 '확인 완료'로 한 줄만 지워져 다음 줄이 또 올라옵니다.
+  // (2026-12-02: 변*윤 카드를 세 번 지워야 했던 자리)
   var seen = (mailList || []).map(function (m) {   // 메일로 이미 올라온 같은 예약은 알림 쪽에서 빼기
-    return { no: String(m.no || m.resNo || ''), ci: m.ci, co: m.co, name: m.name || '', plat: m.plat || '' };
+    return { no: String(m.no || m.resNo || ''), ci: m.ci, co: m.co, name: m.name || '', plat: m.plat || '',
+      card: m, rows: m.mailRow ? [String(m.mailRow)] : [] };
   });
   rows.forEach(function (x, i) {
     var res = String(x[4] || ''), brief = res === '폰에서 직접 처리', it = null;
@@ -4687,14 +4691,21 @@ function notiPending_(mailList) {   // 호실을 몰라 자동등록이 안 된 
       return !(no && it.resNo && no !== it.resNo);   // 번호가 둘 다 있고 서로 다르면 다른 예약 (같은 손님 두 방)
     })) return;
     var pn = it.plat === '떠나요' ? '떠나요' : (notiPlace_(ctx, it.place, '').plat || '놀');
-    var me = { no: it.resNo || '', ci: it.ci, co: it.co, name: it.name || '', plat: pn };
+    var me = { no: it.resNo || '', ci: it.ci, co: it.co, name: it.name || '', plat: pn }, nrow = 'N' + (from + i);
     if (cx.some(function (c) { return pendSame_(c, me); })) return;      // 그 뒤에 취소된 예약
-    if (seen.some(function (s) { return pendSame_(s, me); })) return;    // 메일·다른 알림으로 이미 올라온 예약
-    seen.push(me);
+    var prev = null;
+    for (var si = 0; si < seen.length; si++) if (pendSame_(seen[si], me)) { prev = seen[si]; break; }
+    if (prev) {   // 메일·다른 알림으로 이미 올라온 예약 — 카드는 늘리지 않고 줄 번호만 그 카드에 달아 둔다
+      if (prev.rows && prev.rows.indexOf(nrow) < 0) prev.rows.push(nrow);
+      if (prev.card && prev.rows) prev.card.mailRows = prev.rows.slice();
+      return;
+    }
+    me.rows = [nrow]; seen.push(me);
     out.push({ plat: pn, name: it.name || '', tel: it.tel || '', ci: it.ci, co: it.co, ppl: it.ppl || 2, pplGuess: true,
       sale: it.sale || undefined, hotel: notiPlace_(ctx, it.place, '').hotel || '', room: '', roomHint: String(it.roomName || ''),
       note: [String(it.roomName || '').replace(/\(.*$/, '').trim(), it.resNo ? pn + ' 예약번호 ' + it.resNo : '', it.way, '알림 자동등록'].filter(String).join(' / '),
-      mailRow: 'N' + (from + i), mailWhy: '호실 모름 (' + (brief ? '놀 짧은 알림' : String(x[3] || '알림')) + ')' });
+      mailRow: nrow, mailRows: [nrow], mailWhy: '호실 모름 (' + (brief ? '놀 짧은 알림' : String(x[3] || '알림')) + ')' });
+    me.card = out[out.length - 1];
   });
   return out;
 }
@@ -5543,7 +5554,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-02.19a8fa9d';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-02.4cb67e2a';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
