@@ -3518,7 +3518,14 @@ function smsConfig(pin, cfg) {   // 관리자: 문자 설정 보기·저장 (Sec
   var c = smsCfg_(), out = { hasKey: !!(c.key && c.secret), keyTail: c.key ? c.key.slice(-4) : '', from: c.from, on: c.on, relay: c.relay, hasRelayToken: !!c.relayToken, via: c.via, gwUser: c.gwUser, hasGwPass: !!c.gwPass, hasGwKey: !!c.gwKey,
     trigger: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'smsTick' || t.getHandlerFunction() === 'smsMorning'; }),
     chatSms: p.getProperty('CHAT_SMS') === 'Y' ? 'Y' : '', quiet: smsQuiet_() || { from: '', to: '', at: '' }, gwWait: gwCount_() };
-  if (c.via === 'app') { var pp = PropertiesService.getScriptProperties(); out.hasKey = !!c.gwToken; out.gwToken = c.gwToken; out.gwSeen = pp.getProperty('GW_SEEN') || ''; try { out.gwState = JSON.parse(pp.getProperty('GW_STATE') || '{}'); } catch (e) { out.gwState = {}; } out.gwWait = gwCount_(); out.url = ScriptApp.getService().getUrl(); out.fwd = pp.getProperty('GW_FWD') || ''; out.kw = inboxKw_(pp); out.blocks = smsBlocks_(pp); out.phones = smsPhones_(pp); out.gwDev = pp.getProperty('GW_DEV') || ''; out.devs = gwDevs_(pp); out.phone = pp.getProperty('SMS_PHONE') || ''; out.dual = pp.getProperty('SMS_DUAL') === 'Y'; }
+  // 폰·문자함 설정은 **어느 길에서나** 돌려줍니다. 솔라피로 보내는 중에도 손님 문자를 받는 폰이 어느 것인지 봐야 하고,
+  // 안 돌려주면 화면의 회송 번호 칸이 빈 채로 그려져 [저장] 한 번에 GW_FWD가 지워집니다 (조용히 잃던 자리).
+  var pp = PropertiesService.getScriptProperties();
+  out.gwSeen = pp.getProperty('GW_SEEN') || ''; try { out.gwState = JSON.parse(pp.getProperty('GW_STATE') || '{}'); } catch (e) { out.gwState = {}; }
+  out.fwd = pp.getProperty('GW_FWD') || ''; out.kw = inboxKw_(pp); out.blocks = smsBlocks_(pp);
+  out.phones = smsPhones_(pp); out.gwDev = pp.getProperty('GW_DEV') || ''; out.devs = gwDevs_(pp);
+  out.phone = pp.getProperty('SMS_PHONE') || ''; out.dual = pp.getProperty('SMS_DUAL') === 'Y';
+  if (c.via === 'app') { out.hasKey = !!c.gwToken; out.gwToken = c.gwToken; out.gwWait = gwCount_(); out.url = ScriptApp.getService().getUrl(); }
   else if (c.via === 'phone') out.hasKey = !!(c.gwUser && c.gwPass && c.gwKey);
   else if (out.hasKey) { try { var b = solapi_('get', '/cash/v1/balance'); out.balance = Number(b.balance || 0); out.point = Number(b.point || 0); } catch (e) { out.balErr = String(e && e.message || e); } }
   try { out.hnames = JSON.parse(p.getProperty('SMS_HNAMES') || '{}'); } catch (e) { out.hnames = {}; }
@@ -5569,7 +5576,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-02.7fb7ba07';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-02.3f71325c';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
