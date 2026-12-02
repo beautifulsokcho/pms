@@ -3077,6 +3077,9 @@ function gwPullRun_(token, st) {
   var fast = Date.now() - +(p.getProperty('GW_LAST_IN') || 0) < 15 * 60000 || gwCount_() > 0;   // 손님 문자가 온 뒤 15분 · 보낼 문자가 남아 있는 동안은 '빠른 확인'(앱이 1분마다)
   var ph = { phone: p.getProperty('SMS_PHONE') || '', phones: smsPhones_(p) };   // 앱 화면에 지금 발송 번호·목록 표시
   if (st.paused) return { msgs: [], paused: true, fast: fast, phone: ph.phone, phones: ph.phones };
+  // 보내는 길이 폰 앱이 아니면(솔라피 API·sms-gate) 폰에는 보낼 문자를 주지 않습니다 — '받기만 하는 폰'.
+  // 해외 로밍 중인 폰이 발송 폰으로 잡혀 있어도 문자를 보내지 않으니 로밍 요금이 들지 않습니다.
+  if (smsCfg_().via !== 'app') return { msgs: [], recvOnly: true, fast: fast, phone: ph.phone, phones: ph.phones };
   var lock = LockService.getScriptLock();
   try { lock.waitLock(30000); }
   catch (e) { return { msgs: [], busy: true, fast: true, phone: ph.phone, phones: ph.phones }; }   // 다른 작업이 시트를 쓰는 중이면 오류 대신 '잠시 뒤 다시' (앱이 1분 뒤 재확인)
@@ -3269,6 +3272,7 @@ function gwInbox(token, items, dev) {
   gwAuth_(token);
   var act0 = PropertiesService.getScriptProperties().getProperty('GW_DEV'); if (act0 && String(dev || '') !== act0) return { ok: true, n: 0, standby: true };   // 대기 중인 폰의 문자·전화는 올리지 않음
   var sh = inboxSheet_(), p = PropertiesService.getScriptProperties(), fwd = telKey_(p.getProperty('GW_FWD') || ''), rows = [], blk = smsBlocks_(p), regs = [];
+  var viaApp = smsCfg_().via === 'app';   // 회송은 폰 앱으로 보낼 때만 (아래)
   var lr0 = sh.getLastRow(), seen = {}, atS = function (x) { return x instanceof Date ? Utilities.formatDate(x, tz_(), 'yyyy-MM-dd HH:mm:ss') : String(x || ''); };
   if (lr0 > 1) sh.getRange(Math.max(2, lr0 - 79), 2, Math.min(80, lr0 - 1), 4).getValues()   // 폰이 같은 문자를 두 번 올려도 두 줄이 되지 않게
     .forEach(function (x) { seen[atS(x[0]) + '|' + String(x[2]) + '|' + String(x[3]).slice(0, 60)] = 1; });
@@ -3282,7 +3286,9 @@ function gwInbox(token, items, dev) {
     rows.push([Utilities.getUuid().slice(0, 8), at, kind, from, String(it.text || ''), g ? g.hotel : '', g ? g.room : '', g ? g.name : '', '', '']);
     var ni = it.type === 'call' ? null : notiParseSms_(it.text);
     if (ni) regs.push({ it: ni, at: it.at ? +it.at : Date.now(), from: from, text: String(it.text || '') });   // 떠나요 빅딜 예약 문자
-    if (fwd) {   // 주 폰으로 전달: '[문의] 써밋베이 1908 유재옥 01012345678: 내용'
+    if (fwd && viaApp) {   // 주 폰으로 전달: '[문의] 써밋베이 1908 유재옥 01012345678: 내용'
+      // 폰 앱으로 보낼 때만 전달합니다. 솔라피로 보내는 중이면 전달 문자를 폰에게 줄 수 없어 「문자대기」에 쌓이고,
+      // 그 폰이 로밍 중이면 자기 번호로 보내게 돼 요금만 듭니다. 이때는 문자함에 올라간 것으로 충분합니다.
       var head = '[' + (it.type === 'call' ? (it.missed ? '부재중' : '통화') : '문의') + '] ' + (g ? g.hotel + ' ' + g.room + ' ' + g.name + ' ' : '') + from;
       gwEnqueue_(fwd, it.type === 'call' ? head : head + ': ' + String(it.text || '').slice(0, 900), { col: 'fwd' });
     }
@@ -5563,7 +5569,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-02.14cc65f4';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-02.7fb7ba07';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
