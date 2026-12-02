@@ -2585,6 +2585,7 @@ function smsSendRaw_(to, text, meta) {
     var code = res.getResponseCode(), body = res.getContentText(), jj = {}; try { jj = JSON.parse(body); } catch (e) { }
     if (code === 401) throw new Error('폰 발송 앱 사용자명·비밀번호가 맞지 않습니다.');
     if (code >= 300) throw new Error('폰 발송 실패 (' + code + ') ' + String(jj.message || body || '').slice(0, 120));
+    smsSentLog_(n, text, meta);
     return jj;
   }
   if (!c.from) throw new Error('문자 설정에 발신번호를 넣어 주세요.');
@@ -2592,7 +2593,16 @@ function smsSendRaw_(to, text, meta) {
   if (smsBytes_(text) > 90) { msg.type = 'LMS'; msg.subject = smsSubj_(); } else msg.type = 'SMS';   // 90바이트가 넘으면 장문 — 종류를 안 적으면 길이 초과로 반송된다
   var j = solapi_('post', '/messages/v4/send', { message: msg });
   if (j.statusCode && !/^2/.test(String(j.statusCode))) throw new Error(j.statusMessage || ('발송 실패 ' + j.statusCode));
+  smsSentLog_(n, text, meta);
   return j;
+}
+// 폰 앱을 거치지 않고 바로 보낸 문자(솔라피 API·sms-gate 폰)를 문자함 '보냄'에 남긴다.
+// 폰 앱 경로는 결과가 돌아올 때 gwDone이 남기므로 여기서 남기지 않는다 (두 줄이 되므로).
+// 회송(fwd)은 문자함에 올리지 않는다 — gwDone과 같은 기준.
+function smsSentLog_(to, text, meta) {
+  var m = meta || {}, col = String(m.col || '');
+  if (m.noInbox || col === 'fwd') return;   // noInbox — 부르는 쪽이 문자함 줄을 모아서 한 번에 쓰는 경우 (gwFlush)
+  try { inboxLog_(to, text, col === 'reply' ? '답장' : '자동'); } catch (e) { }   // 문자함에 못 남겨도 발송은 성공이므로 막지 않는다
 }
 function smsBytes_(t) { t = String(t == null ? '' : t); var n = 0; for (var i = 0; i < t.length; i++) n += t.charCodeAt(i) > 127 ? 2 : 1; return n; }   // 한글 2바이트 (단문 90바이트)
 function smsSubj_() { return PropertiesService.getScriptProperties().getProperty('SMS_SUBJ') || '숙소 안내'; }   // 장문 제목
@@ -3247,9 +3257,8 @@ function telKey_(n) {
 }
 function guestOf_(num) {   // 연락처가 같은 예약 중 오늘과 가장 가까운 예약 → 호텔·호실·고객명
   var k = telKey_(num); if (k.length < 9) return null;
-  var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh.getLastRow(); if (lr < 2) return null;
   var today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), best = null, bd = 1e9;
-  sh.getRange(2, 1, lr - 1, 24).getValues().forEach(function (v) {
+  svals_('예약', 24).forEach(function (v) {   // 한 실행에서 여러 통을 남길 때 예약을 통마다 다시 읽지 않게 (문자함 '보냄' 줄은 통마다 이걸 부른다)
     if (!v[6] || telKey_(v[4]) !== k) return;
     var ci = fmt_(v[6], false), co = fmt_(v[7], false), d = today >= ci && today <= co ? 0 : Math.abs(new Date(ci) - new Date(today)) / 864e5 + (v[23] ? 1000 : 0);
     if (d < bd) { bd = d; best = { hotel: v[1], room: String(v[2]), name: String(v[3] || '') }; }
@@ -3563,7 +3572,7 @@ function gwFlush(pin, hours) {
     if (out.n >= 30) break;   // 한 번에 30건까지 (실행 시간)
     out.n++;
     var ok = true, er = '';
-    try { smsSendRaw_(String(x[2]), String(x[3])); } catch (e) { ok = false; er = String(e && e.message || e).slice(0, 100); }
+    try { smsSendRaw_(String(x[2]), String(x[3]), { noInbox: true }); } catch (e) { ok = false; er = String(e && e.message || e).slice(0, 100); }   // 문자함 줄은 아래에서 모아 한 번에 쓴다
     sh.getRange(i + 2, 5).setValue(ok ? '발송' : '실패'); sh.getRange(i + 2, 7, 1, 2).setValues([[stamp, er]]);
     if (String(x[9]).indexOf('log:') === 0) marks.push({ id: String(x[9]).slice(4), st: ok ? '발송' : '실패', err: er });
     if (ok && String(x[9]) !== 'fwd') { try { logs.push(inboxRow_(x[2], x[3], String(x[9]) === 'reply' ? '답장' : '자동')); } catch (e2) { } }
@@ -5554,7 +5563,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-02.4cb67e2a';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-02.14cc65f4';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
