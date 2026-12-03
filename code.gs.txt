@@ -2607,7 +2607,7 @@ function solapi_(method, path, body) {
 function smsReady_(c) { return c.via === 'app' ? !!c.gwToken : c.via === 'phone' ? !!c.gwUser : !!c.key; }
 function smsSendRaw_(to, text, meta) {
   var c = smsCfg_(), n = telKey_(to);
-  if (!/^0\d{8,11}$/.test(n)) throw new Error('받는 번호가 올바르지 않습니다: ' + (to || '없음'));
+  if (!telSendable_(n)) throw new Error('보낼 수 없는 번호입니다 — ' + (telWhy_(n) || String(to || '없음')));
   var dual = /#\s*$/.test(String(to || '')) || PropertiesService.getScriptProperties().getProperty('SMS_DUAL') === 'Y';   // 듀얼넘버(넘버플러스): 받는 번호 끝에 # → 폰의 두 번째 번호로 발송
   if (c.via === 'app') { gwEnqueue_(n + (dual ? '#' : ''), text, meta || {}); return { queued: true }; }   // 객실문자 앱(대표님 폰)이 가져가서 보냄
   if (c.via === 'phone') {   // 내 안드로이드 폰을 발송기로: 'SMS Gateway for Android' 앱 클라우드 (api.sms-gate.app) → 폰이 자기 번호로 문자 발송
@@ -2725,6 +2725,19 @@ function smsAtMs_(s) {
 // 바탕은 **예약번호(놀·떠나요)와 예약키**로 두고, 번호는 '실패한 문자를 다시 보낼지'만 가늠하는 데 씁니다.
 function telSafe_(s) { return /^050\d{6,}$/.test(telKey_(s)); }               // 안심번호 — 플랫폼이 중개하는 가짜 번호
 function telReal_(s) { return /^01[016789]\d{7,8}$/.test(telKey_(s)); }       // 손님 실번호
+// 문자를 보낼 수 있는 번호인가 — **휴대폰(01x)과 안심번호(050x)만**.
+// 02·지역번호·1644 같은 대표번호·070은 문자를 받지 못하는데, 보내면 솔라피 요금은 그대로 빠집니다
+// (2026-12-04: 1605호 Sheen Lee 연락처가 02-1644-1346이었고 그대로 발송됐습니다).
+function telSendable_(s) { return telReal_(s) || telSafe_(s); }
+function telWhy_(s) {
+  var k = telKey_(s);
+  if (!k) return '번호가 없습니다';
+  if (telSendable_(k)) return '';
+  if (/^1[5-9]/.test(k)) return '대표번호 ' + k + ' — 문자를 받을 수 없습니다';
+  if (/^070/.test(k)) return '인터넷전화 ' + k + ' — 문자를 받을 수 없습니다';
+  if (/^0(2|3[1-3]|4[1-4]|5[1-5]|6[1-4])/.test(k)) return '유선번호 ' + k + ' — 문자를 받을 수 없습니다';
+  return '휴대폰·안심번호가 아닙니다 (' + k + ')';
+}
 function smsSentMap_() {   // '예약키|종류' → 상태 (+ 예약번호 열쇠 · 최근 내용 열쇠 · 't:열쇠' = 그때 보낸 번호)
   var sh = SpreadsheetApp.getActive().getSheetByName('문자기록'), m = {}; if (!sh || sh.getLastRow() < 2) return m;
   var lo = +new Date() - SMS_DUP_H_ * 3600000, w = Math.min(sh.getMaxColumns() - 1, 11);
@@ -2793,6 +2806,12 @@ function smsDo_(sh, r, kind, force, sent) {
   var kk = key + '|' + kind, nk = no ? 'no:' + no + '|' + kind : '', dk = smsDupKey_(v[1], v[2], v[3], kind, v[4]);
   // 세 열쇠로 봅니다 — 예약키(그 줄) · 예약번호(줄이 바뀌거나 번호가 050→010으로 바뀌어도) · 내용(예약번호가 없는 플랫폼)
   if (!force && (smsBlocked_(S, kk, v) || smsBlocked_(S, nk, v) || smsBlocked_(S, dk, v))) return '';
+  if (!force && !telSendable_(v[4])) {   // 02·1644 같은 번호 — '실패'로 쌓으면 6시간마다 메일로 잔소리가 되므로 '보내지 않음'으로 적고 끝낸다
+    var bw = telWhy_(v[4]), bl = Utilities.getUuid().slice(0, 8), bs = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'), bt = telKey_(v[4]);
+    smsLogSheet_().appendRow([bl, bs, key, v[1], String(v[2]), String(v[3] || ''), kind, bt, '보내지 않음', bs, bw, no]);
+    [kk, nk, dk].forEach(function (k) { if (k) { S[k] = '보내지 않음'; S['t:' + k] = bt; } });
+    return bs + ' 보내지 않음 (' + bw + ')';
+  }
   var t = smsPick_(kind, v); if (!t) throw new Error('「문자」 시트에 이 예약(' + v[1] + ' · ' + v[10] + ')에 맞는 「' + kind + '」 문구가 없습니다 (사용 Y).');
   var text = smsFill_(t, v), lid = Utilities.getUuid().slice(0, 8), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
   var to = String(v[4] || '').replace(/\D/g, '');
@@ -2819,7 +2838,7 @@ function ownerSms_(rows) {
       var ci = fmt_(v[6], false), co = fmt_(v[7], false);
       if (v[23] || !ci || ci < today) return;
       var key = smsResKey_(v), no = String(v[50] == null ? '' : v[50]).trim();
-      var to = ownerTel_(hotel, room); if (!to) return;
+      var to = ownerTel_(hotel, room); if (!to || !telSendable_(to)) return;   // 소유주 번호가 휴대폰·안심번호가 아니면 건너뜀 (객실 G열을 고쳐야 함)
       var kk = key + '|소유주알림', nk = no ? 'no:' + no + '|소유주알림' : '';
       var dk = smsDupKey_(hotel, room, v[3], '소유주알림', to), ov = [null, null, null, null, to];   // 소유주 번호 기준으로 가늠
       if (smsBlocked_(sent, kk, ov) || smsBlocked_(sent, nk, ov) || smsBlocked_(sent, dk, ov)) return;
@@ -5679,7 +5698,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-04.3df32590';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-04.7665ff2c';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 

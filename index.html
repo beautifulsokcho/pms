@@ -575,7 +575,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-04c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-04d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1171,7 +1171,7 @@ function saleOff(h){var x=rows('호텔').find(function(r){return r.v[1]===h});re
 function blkNeed(h,ci){return dOnly(ci)>=ymd(new Date())&&!blkOff(h)}   // 입실일이 오늘 이후이고, 방막기 확인을 쓰는 호텔일 때만
 function needBlk(v){return String(v[R.block]||'').indexOf('확인필요')===0&&!v[R.cancel]&&blkNeed(v[R.hotel],v[R.ci])}   // 자동등록 예약 · 아직 방막기 확인 전 (지난 예약·안 쓰는 호텔은 빼고)
 function cardHtml(r,reg){var v=r.v;
-  return '<button type="button" class="card" data-r="'+r.r+'"><div class="l1"><span class="room">'+esc(v[R.hotel])+' '+esc(roomLab(v))+'</span><span class="chip">'+esc(v[R.plat]||'ABNB')+'</span>'+(!v[R.cancel]&&autoSrc(v)?'<span class="chip" title="알림·메일·달력·엑셀로 저절로 들어온 예약입니다">🔔 자동등록</span>':'')+(waitAbnb(v)?'<span class="chip hold" title="에어비앤비 확정 메일이 아직 오지 않았습니다 — 예약 요청(미확정) 단계일 수 있습니다. 확정되면 이름·인원·금액이 저절로 채워지고, 거절·만료되면 달력에서 사라져 「취소 확인 필요」로 표시됩니다">⏳ 확정 대기</span>':(function(){var m=(!v[R.cancel]&&autoSrc(v))?autoMiss(v):[];return m.length?'<span class="chip miss" title="'+esc(m.join(' · '))+'">세부정보 등록 필요</span>':''})())+(needBlk(v)?'<span class="chip blk">방막기 확인 필요</span>':'')+(needOpen(v)?'<span class="chip blk">방풀기 확인 필요</span>':'')+(v[R.cancel]?'<span class="chip x">취소 '+md(v[R.cancel])+'</span>':'')+(v[R.own]==='Y'?'<span class="chip hold">'+ownLab(v[R.hotel])+'</span>':'')+(v[R.cleanY]==='Y'?'<span class="chip">업체 청소</span>':'')+(v[R.subFor]?'<span class="chip hold">→ '+esc(v[R.subFor])+'호 정산</span>':'')+(v[R.excl]==='Y'?'<span class="chip x">미정산</span>':(v[R.xpp]==='Y'||v[R.xpet]==='Y')?'<span class="chip hold">정산 조정</span>':'')+(!LIMITED&&Number(v[R.pets])>0?'<span class="chip">반려견 '+esc(v[R.pets])+'</span>':'')+(String(v[R.cal]||'').indexOf('취소 확인')>=0?'<span class="chip x">달력에서 사라짐 · 취소 확인</span>':(v[R.code]?'<span class="chip ok">달력</span>':''))+'</div>'+
+  return '<button type="button" class="card" data-r="'+r.r+'"><div class="l1"><span class="room">'+esc(v[R.hotel])+' '+esc(roomLab(v))+'</span><span class="chip">'+esc(v[R.plat]||'ABNB')+'</span>'+(!v[R.cancel]&&autoSrc(v)?'<span class="chip" title="알림·메일·달력·엑셀로 저절로 들어온 예약입니다">🔔 자동등록</span>':'')+(waitAbnb(v)?'<span class="chip hold" title="에어비앤비 확정 메일이 아직 오지 않았습니다 — 예약 요청(미확정) 단계일 수 있습니다. 확정되면 이름·인원·금액이 저절로 채워지고, 거절·만료되면 달력에서 사라져 「취소 확인 필요」로 표시됩니다">⏳ 확정 대기</span>':(function(){var m=(!v[R.cancel]&&autoSrc(v))?autoMiss(v):[];return m.length?'<span class="chip miss" title="'+esc(m.join(' · '))+'">세부정보 등록 필요</span>':''})())+(!v[R.cancel]&&telBad(v)?'<span class="chip miss" title="'+esc(telBad(v))+' — 이 번호로는 안내 문자가 나가지 않습니다. 손님 휴대폰 번호로 고쳐 주세요.">📵 문자 못 보냄</span>':'')+(needBlk(v)?'<span class="chip blk">방막기 확인 필요</span>':'')+(needOpen(v)?'<span class="chip blk">방풀기 확인 필요</span>':'')+(v[R.cancel]?'<span class="chip x">취소 '+md(v[R.cancel])+'</span>':'')+(v[R.own]==='Y'?'<span class="chip hold">'+ownLab(v[R.hotel])+'</span>':'')+(v[R.cleanY]==='Y'?'<span class="chip">업체 청소</span>':'')+(v[R.subFor]?'<span class="chip hold">→ '+esc(v[R.subFor])+'호 정산</span>':'')+(v[R.excl]==='Y'?'<span class="chip x">미정산</span>':(v[R.xpp]==='Y'||v[R.xpet]==='Y')?'<span class="chip hold">정산 조정</span>':'')+(!LIMITED&&Number(v[R.pets])>0?'<span class="chip">반려견 '+esc(v[R.pets])+'</span>':'')+(String(v[R.cal]||'').indexOf('취소 확인')>=0?'<span class="chip x">달력에서 사라짐 · 취소 확인</span>':(v[R.code]?'<span class="chip ok">달력</span>':''))+'</div>'+
     '<div class="dates num">'+md(v[R.ci])+' → '+md(v[R.co])+' · '+esc(v[R.n])+'박 · '+esc(v[R.ppl])+'명</div>'+
     '<div class="meta"><span>'+esc(v[R.name]||'(이름 없음)')+'</span><span class="num">'+(function(){var aj=adjOf(v);
       if(aj&&!OWNER)return '<b class="adjtag">'+esc(aj.tag)+'</b> 판매 '+(won(v[R.sale])||'-')+' → '+won(aj.sale)+' · 입금 '+(won(v[R.fin])||'-')+' → '+won(aj.fin);
@@ -1189,6 +1189,16 @@ function defHotel(){var h=store('hotel'),hs=hotels();return hs.indexOf(h)>=0?h:(
 // 어느 메뉴에서든 호텔을 고르면 모든 메뉴(새 예약·예약검색·객실정산·청소배정·관리)가 그 호텔로
 function setHotel(h){if(!h||h==='*')return;store('hotel',h);store('qHotel',h);store('aHotel',h)}
 var REC_MODE='recent';   // 최근 입력 / 알림·메일 자동등록만 보기
+// 문자를 보낼 수 있는 번호인가 — 서버 telSendable_/telWhy_와 같은 기준 (휴대폰 01x · 안심번호 050x만)
+function telDig(n){n=String(n==null?'':n).replace(/\D/g,'');
+  if(n.indexOf('82')===0&&n.length>=11)n='0'+n.slice(2);
+  if(n&&n.charAt(0)!=='0'&&n.length>=9&&n.length<=11)n='0'+n;return n}
+function telBad(v){var k=telDig(v[R.tel]);if(!k)return '';   // 번호가 아예 없는 것은 autoMiss가 따로 알린다
+  if(/^01[016789]\d{7,8}$/.test(k)||/^050\d{6,}$/.test(k))return '';
+  if(/^1[5-9]/.test(k))return '대표번호 '+k+' — 문자를 받을 수 없습니다';
+  if(/^070/.test(k))return '인터넷전화 '+k+' — 문자를 받을 수 없습니다';
+  if(/^0(2|3[1-3]|4[1-4]|5[1-5]|6[1-4])/.test(k))return '유선번호 '+k+' — 문자를 받을 수 없습니다';
+  return '휴대폰·안심번호가 아닙니다 ('+k+')'}
 function autoMiss(v){var m=[],pl=String(v[R.plat]||'ABNB'),own=pl==='개인예약';   // 자동등록 예약에서 비어 있거나 가려진 정보
   if(!String(v[R.name]||'').trim())m.push('이름 없음');else if(/\*/.test(String(v[R.name])))m.push('이름 가려짐');
   if(pl!=='ABNB'&&!own&&!String(v[R.tel]||'').trim())m.push('연락처 없음');   // 에어비앤비는 손님 연락처를 주지 않고, 개인예약은 본인·지인 사용
