@@ -36,7 +36,13 @@ button,input,select,textarea{font:inherit;color:inherit}
 .brand small{display:block;font:500 11px var(--f-body);color:var(--muted);letter-spacing:.04em}
 .status{margin-left:auto;font-size:12px;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
 .status.demo{background:var(--hold-soft);color:var(--hold)}
-body.viewing #owPin,body.viewing #myPinBtn,body.viewing #inboxBtn,body.viewing #adOut{display:none!important}.viewbar[hidden]{display:none!important}#vwWait{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,14,16,.82);color:#fff;font-size:17px;font-weight:600}.viewbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:#5b3fb5;color:#fff;font-size:14px}.viewbar select{max-width:180px;padding:4px 6px;border-radius:6px}.viewbar .btn{padding:4px 10px;background:#fff;color:#5b3fb5;border:0}.vpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;max-height:50vh;overflow:auto;margin:8px 0}.vpick button{padding:8px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;color:inherit;font:inherit;text-align:left}.vpick button small{display:block;color:var(--muted);font-size:11px}.ibadge{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:var(--warn);color:#fff;font-size:11px;line-height:18px;text-align:center}.ibadge.warnbd{background:#d92d20;box-shadow:0 0 0 2px rgba(217,45,32,.3)}.ibx-list .ithr{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 4px;cursor:pointer;color:inherit;font:inherit}.ibx-list .ithr.unread b{color:var(--warn)}.ibx-list .ithr.unread{background:var(--warn-soft);border-left:3px solid var(--warn);padding-left:8px}.ibx-list .ithr.unread b::before{content:'●';font-size:9px;margin-right:5px;vertical-align:2px}.ibxbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}.ibxbar select{padding:4px 8px;border-radius:8px;flex:0 0 auto;width:auto;min-width:110px}.ibx-m.warnmsg{max-width:100%;border-color:var(--warn);background:var(--warn-soft);font-weight:600}.ibx-m.new{border-color:var(--warn);background:var(--warn-soft)}.ibx-m.new small::after{content:' · 새 문자';color:var(--warn);font-weight:600}.ibx-m.out.new small::after{content:' · 새로 보낸 문자'}.ibx-list .ithr.sentnew{border-left:3px solid var(--accent);padding-left:8px}.warnc{color:var(--warn)}.ibx-msgs{max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px 0}.ibx-m{max-width:85%;padding:7px 10px;border-radius:12px;background:var(--sunk);border:1px solid var(--line);white-space:pre-wrap;font-size:14px}.ibx-m.out{align-self:flex-end;background:var(--accent-soft)}.ibx-m small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.ibx-m.brief{max-width:100%;max-height:56vh;overflow:auto;line-height:1.55;font-size:13.5px}.iconbtn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px;cursor:pointer}.linkbtn{border:0;background:none;padding:0;margin-left:6px;color:var(--accent);font:inherit;font-size:11px;cursor:pointer;text-decoration:underline}.linkbtn.done{color:var(--muted)}.ctabs{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}.ctabs .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}.crow{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 4px;cursor:pointer;color:inherit;font:inherit}.crow.un{background:var(--warn-soft);border-left:3px solid var(--warn);padding-left:8px}.crow.un b{color:var(--warn)}.crow small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.clist{max-height:52vh;overflow:auto}
+body.viewing #owPin,body.viewing #myPinBtn,body.viewing #inboxBtn,body.viewing #adOut{display:none!important}.viewbar[hidden]{display:none!important}#vwWait{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(10,14,16,.82);color:#fff;font-size:17px;font-weight:600}.viewbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;background:#5b3fb5;color:#fff;font-size:14px}.viewbar select{max-width:180px;padding:4px 6px;border-radius:6px}.viewbar .btn{padding:4px 10px;background:#fff;color:#5b3fb5;border:0}.vpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;max-height:50vh;overflow:auto;margin:8px 0}.vpick button{padding:8px 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;color:inherit;font:inherit;text-align:left}.vpick button small{display:block;color:var(--muted);font-size:11px}.ibadge{display:inline-block;min-width:18px;margin-left:4px;padding:0 5px;border-radius:9px;background:var(--warn);color:#fff;font-size:11px;line-height:18px;text-align:center}.ibadge.warnbd{background:#d92d20;box-shadow:0 0 0 2px rgba(217,45,32,.3)}.ibx-list .ithr{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 4px;cursor:pointer;color:inherit;font:inherit}.ibx-list .ithr.unread b{color:var(--warn)}.ibx-list .ithr.unread{background:var(--warn-soft);border-left:3px solid var(--warn);padding-left:8px}.ibx-list .ithr.unread b::before{content:'●';font-size:9px;margin-right:5px;vertical-align:2px}.ibxbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}.ibxbar select{padding:4px 8px;border-radius:8px;flex:0 0 auto;width:auto;min-width:110px}.ibx-m.warnmsg{max-width:100%;border-color:var(--warn);background:var(--warn-soft);font-weight:600}.ibx-m.new{border-color:var(--warn);background:var(--warn-soft)}.ibx-m.new small::after{content:' · 새 문자';color:var(--warn);font-weight:600}.ibx-m.out.new small::after{content:' · 새로 보낸 문자'}.ibx-list .ithr.sentnew{border-left:3px solid var(--accent);padding-left:8px}.warnc{color:var(--warn)}.ibx-msgs{max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:6px 0}.ibx-m{max-width:85%;padding:7px 10px;border-radius:12px;background:var(--sunk);border:1px solid var(--line);white-space:pre-wrap;font-size:14px}.ibx-m.out{align-self:flex-end;background:var(--accent-soft)}.ibx-m small{display:block;color:var(--muted);font-size:11px;margin-top:2px}.ibx-m.brief{max-width:100%;max-height:56vh;overflow:auto;line-height:1.55;font-size:13.5px}.iconbtn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 10px;cursor:pointer}
+/* 솔라피 잔액 — 솔라피로 보내는 동안만 머리줄에 보임. 떨어지면 눈에 띄게 */
+#balBtn{font-variant-numeric:tabular-nums;white-space:nowrap}
+#balBtn[hidden]{display:none!important}
+#balBtn.bal-warn{border-color:#d98300;color:#d98300;font-weight:700}
+#balBtn.bal-dan{border-color:#c62828;background:#c62828;color:#fff;font-weight:700}
+#balBtn.bal-old{opacity:.6}.linkbtn{border:0;background:none;padding:0;margin-left:6px;color:var(--accent);font:inherit;font-size:11px;cursor:pointer;text-decoration:underline}.linkbtn.done{color:var(--muted)}.ctabs{display:flex;gap:6px;margin:0 0 8px;flex-wrap:wrap}.ctabs .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}.crow{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 4px;cursor:pointer;color:inherit;font:inherit}.crow.un{background:var(--warn-soft);border-left:3px solid var(--warn);padding-left:8px}.crow.un b{color:var(--warn)}.crow small{display:block;color:var(--muted);font-size:12px;margin-top:2px}.clist{max-height:52vh;overflow:auto}
 .brand,.iconbtn{white-space:nowrap}.iconbtn{flex:0 0 auto}.status{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:600px){.top-in{gap:6px!important;flex-wrap:nowrap!important;padding-top:6px!important;padding-bottom:6px!important}.brand{font-size:15px}.brand small{display:none}.status{font-size:11px;padding:3px 8px;flex:1 1 auto;text-align:center}.iconbtn{padding:4px 7px;font-size:12px}.iconbtn[data-s]{font-size:0;min-width:30px}.iconbtn[data-s]::after{content:attr(data-s);font-size:13px}.status{min-width:56px}}   /* 휴대폰: 위쪽 제목줄을 한 줄로 작게 */
 nav.tabs{display:flex;gap:4px}
@@ -378,6 +384,7 @@ body.wide{--pw:min(2600px,100%)}
     <span id="status" class="status">연결 중</span>
     <button class="iconbtn" id="connBtn" type="button" hidden>연결</button>
     <button class="iconbtn" id="viewBtn" type="button" title="소유주·매니저·담당자 화면 보기" hidden>👁 화면</button>
+    <button class="iconbtn" id="balBtn" type="button" title="솔라피 잔액" hidden></button>
     <button class="iconbtn" id="inboxBtn" type="button" title="문자함" hidden>✉<b id="inboxN" class="ibadge" hidden></b></button>
     <button class="iconbtn" id="chatBtn" type="button" title="대화방 (소유주·청소담당자)" hidden>💬<b id="chatN" class="ibadge" hidden></b></button>
     <button class="iconbtn pri" id="verNew" type="button" hidden>새 화면 받기</button>
@@ -556,7 +563,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-02c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-04a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3663,7 +3670,7 @@ function smsPanel(){var box=$('#aExtra');   // 문자 설정: 객실문자 앱(�
     var api=st.via==='solapi';
     var stat=api?('<b>솔라피 API로 보냅니다</b> (폰 없이 · 폰 앱은 쉽니다)'+(st.hasKey?' · API Key …'+esc(st.keyTail||''):' · <span class="err">API Key가 없습니다</span>')
         +(st.relay?' · 중계 '+esc(String(st.relay).replace(/^https?:\/\//,''))+(st.hasRelayToken?'':' <span class="err">(열쇠 없음)</span>'):' · <span class="err">중계 서버 없음 — 솔라피가 거절합니다</span>')
-        +(st.balance!=null?' · 잔액 <b>'+Number(st.balance).toLocaleString()+'원</b>'+(Number(st.balance)<1000?' <span class="err">(충전하세요)</span>':''):st.balErr?' · <span class="err">잔액을 못 읽음: '+esc(st.balErr)+'</span>':'')
+        +(st.balance!=null?' · 잔액 <b>'+(Number(st.balance)+Number(st.point||0)).toLocaleString()+'원</b>'+((Number(st.balance)+Number(st.point||0))<1000?' <span class="err">(충전하세요)</span>':''):st.balErr?' · <span class="err">잔액을 못 읽음: '+esc(st.balErr)+'</span>':'')
         +' · 대기 '+(st.gwWait||0)+'건')
       :!ok?'<span class="err">아직 연결 전 — [저장]을 누른 뒤 [폰 앱에 연결]</span>':
       '폰 앱 마지막 확인 <b>'+esc(st.gwSeen||'없음')+'</b>'+(gs.paused?' · <span class="err">해외 로밍으로 멈춤</span>':'')+(gs.battery!=null&&gs.battery>=0?' · 배터리 '+esc(gs.battery)+'%':'')+' · 대기 '+(st.gwWait||0)+'건';
@@ -3953,11 +3960,37 @@ function myChatDraw(text){
   }).catch(function(e){var b2=$('#mcx');if(b2)b2.innerHTML='<p class="err">'+esc(errText(e))+'</p>'});
 }
 
-function inboxInit(){var b=$('#inboxBtn');b.hidden=false;b.onclick=function(){if(window.Notification&&Notification.permission==='default')try{Notification.requestPermission()}catch(e){}inboxOpen()};
+// ── 솔라피 잔액을 머리줄에 늘 보이게 (솔라피로 보내는 동안만) ─────────────────
+// 서버가 **담아 둔 값**을 문자함 확인(1분) 응답에 얹어 보냅니다. 화면이 솔라피에 직접 묻지 않으므로
+// 1분마다 중계 서버를 거쳐 다녀오는 일이 없습니다. 길어도 30분 안의 값이고, 칩을 누르면 바로 다시 읽습니다.
+var BAL={won:null,at:'',err:'',wait:0};
+function balDraw(b){var e=$('#balBtn');if(!e)return;
+  if(!b||ROLE||DEMO||!LIVE){e.hidden=true;return}   // 폰 앱으로 보내는 중이면 서버가 null을 준다 → 칩이 사라진다
+  BAL=b;e.hidden=false;
+  var w=(b.won===null||b.won===undefined)?null:Number(b.won);
+  e.textContent='💳 '+(w===null?'잔액 ?':w.toLocaleString()+'원')+(b.wait?' · 대기 '+b.wait:'');
+  e.classList.toggle('bal-dan',w!==null&&w<1000);
+  e.classList.toggle('bal-warn',w!==null&&w>=1000&&w<5000);
+  e.classList.toggle('bal-old',!!b.err);
+  e.title='솔라피 잔액 (충전액+포인트)'+(b.at?' · '+String(b.at).slice(5,16)+' 기준':'')
+    +(w!==null?'\n장문 29원 · 단문 13원 — 장문 '+Math.floor(w/29).toLocaleString()+'통쯤 보낼 수 있습니다':'')
+    +(b.err?'\n못 읽음: '+b.err+' (아래 숫자는 그 전에 읽은 값입니다)':'')
+    +(b.wait?'\n보내지 못하고 대기 중인 문자 '+b.wait+'건':'')
+    +'\n누르면 지금 바로 다시 읽습니다.';
+}
+function balInit(){var e=$('#balBtn');if(!e)return;
+  e.onclick=function(){var t=this.textContent;this.textContent='읽는 중…';this.disabled=true;
+    call('smsBal').then(function(r){balDraw(r);
+      toast(r&&r.err?'잔액을 못 읽었습니다 — '+r.err:'솔라피 잔액 '+Number(r.won||0).toLocaleString()+'원')})
+      .catch(function(e2){toast(errText(e2));var el=$('#balBtn');if(el)el.textContent=t})
+      .then(function(){var el=$('#balBtn');if(el)el.disabled=false})};
+}
+function inboxInit(){balInit();var b=$('#inboxBtn');b.hidden=false;b.onclick=function(){if(window.Notification&&Notification.permission==='default')try{Notification.requestPermission()}catch(e){}inboxOpen()};
   var tick=function(){if(ROLE||!store('pin'))return;call('smsInbox',{count:true}).then(function(r){var n=r&&r.unread||0,w=r&&r.warn||0,sn=r&&r.sent||0,t=n+sn,bd=$('#inboxN');
       bd.hidden=!t;bd.textContent=t;bd.classList.toggle('warnbd',!!w);   // 받은 문자 + 아직 확인 안 한 보낸 문자(자동 발송)
       if(IBX.unread>=0&&(n>IBX.unread||sn>IBX.sent))inboxNotify(n-IBX.unread,w>IBX.warn?w-IBX.warn:0,sn-IBX.sent);
-      IBX.unread=n;IBX.warn=w;IBX.sent=sn;IBX.hold=(r&&r.hold)||[];try{holdBtn()}catch(e){}}).catch(function(){})};
+      IBX.unread=n;IBX.warn=w;IBX.sent=sn;IBX.hold=(r&&r.hold)||[];try{holdBtn()}catch(e){}
+      try{balDraw(r&&r.bal)}catch(e){}}).catch(function(){})};
   var tick2=function(){tick();askTick()};
   tick2();clearInterval(IBX.t);IBX.t=setInterval(tick2,60000);   // 1분마다 새 문의·당일예약 문자 확인 (이 화면이 열려 있는 동안)
   if(!IBX.vis){IBX.vis=1;document.addEventListener('visibilitychange',function(){if(!document.hidden&&IBX.tick)IBX.tick()})}IBX.tick=tick2}
@@ -3989,7 +4022,7 @@ function inboxOpen(sel,cached){
     .catch(function(e){$('#ibx').innerHTML='<p class="err">'+esc(errText(e))+'</p>'})}
 function inboxCount(){call('smsInbox',{count:true}).then(function(r){var n=r.unread||0,w=r.warn||0,sn=r.sent||0,t=n+sn,bd=$('#inboxN');
   if(bd){bd.hidden=!t;bd.textContent=t;bd.classList.toggle('warnbd',!!w)}IBX.unread=n;IBX.warn=w;IBX.sent=sn;
-  IBX.hold=r.hold||[];try{holdBtn()}catch(e){}}).catch(function(){})}
+  IBX.hold=r.hold||[];try{holdBtn()}catch(e){}try{balDraw(r.bal)}catch(e){}}).catch(function(){})}
 // ── 자동등록이 막혀 예약에 못 들어간 건 — 새 예약 화면 단추 (문자함 경고에서 가져옴)
 function holdBtn(){var b=$('#recHold');if(!b)return;var L=(IBX.hold||[]);
   if(!L.length||ROLE){b.hidden=true;return}

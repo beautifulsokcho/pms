@@ -43,7 +43,7 @@ function doPost(e) {
   var out;
   try {
     var req = JSON.parse(e.postData.contents);
-    var fns = { ping: ping, getData: getData, saveRows: saveRows, report: report, syncAirbnb: syncAirbnb, autoSync: autoSync, myClean: myClean, myPin: myPin, myHistory: myHistory, myPay: myPay, myRoom: myRoom, mySave: mySave, myPhoto: myPhoto, ownerPin: ownerPin, ocrImage: ocrImage, smsConfig: smsConfig, smsTest: smsTest, smsSend: smsSend, smsRetryFailed: smsRetryFailed, gwFlush: gwFlush, gwPull: gwPull, gwPhone: gwPhone, gwContacts: gwContacts, gwNoti: gwNoti, gwDone: gwDone, gwInbox: gwInbox, smsInbox: smsInbox, smsInboxClear: smsInboxClear, smsBlock: smsBlock, smsFwdOwner: smsFwdOwner, smsReply: smsReply, smsNow: smsNow, smsConnect: smsConnect, mailSamples: mailSamples, mailRun: mailRun, mailPending: mailPending, mailDone: mailDone, integrated: integrated, exportXlsx: exportXlsx, codeInfo: codeInfo, codeUpdate: codeUpdate, roomCheck: roomCheck, smsAsk: smsAsk, smsAskDo: smsAskDo, nolCheck: nolCheck, nolUndo: nolUndo, chatRooms: chatRooms, chatRead: chatRead, chatSay: chatSay, myChat: myChat, myChatNew: myChatNew, hello: hello, installSms: installSms, smsLogList: smsLogList, blockOk: blockOk, occCheck: occCheck, weekReport: weekReport, ruleCheck: ruleCheck, rtCheck: rtCheck, resVer: resVer, noteTidy: noteTidy, priceHint: priceHint, replyTpl: replyTpl, brief: brief, briefSend: briefSend, admCard: admCard, admCardSave: admCardSave, admCardPhoto: admCardPhoto, admCardAdd: admCardAdd, notiRetry: notiRetry };
+    var fns = { ping: ping, getData: getData, saveRows: saveRows, report: report, syncAirbnb: syncAirbnb, autoSync: autoSync, myClean: myClean, myPin: myPin, myHistory: myHistory, myPay: myPay, myRoom: myRoom, mySave: mySave, myPhoto: myPhoto, ownerPin: ownerPin, ocrImage: ocrImage, smsConfig: smsConfig, smsTest: smsTest, smsSend: smsSend, smsRetryFailed: smsRetryFailed, smsBal: smsBal, gwFlush: gwFlush, gwPull: gwPull, gwPhone: gwPhone, gwContacts: gwContacts, gwNoti: gwNoti, gwDone: gwDone, gwInbox: gwInbox, smsInbox: smsInbox, smsInboxClear: smsInboxClear, smsBlock: smsBlock, smsFwdOwner: smsFwdOwner, smsReply: smsReply, smsNow: smsNow, smsConnect: smsConnect, mailSamples: mailSamples, mailRun: mailRun, mailPending: mailPending, mailDone: mailDone, integrated: integrated, exportXlsx: exportXlsx, codeInfo: codeInfo, codeUpdate: codeUpdate, roomCheck: roomCheck, smsAsk: smsAsk, smsAskDo: smsAskDo, nolCheck: nolCheck, nolUndo: nolUndo, chatRooms: chatRooms, chatRead: chatRead, chatSay: chatSay, myChat: myChat, myChatNew: myChatNew, hello: hello, installSms: installSms, smsLogList: smsLogList, blockOk: blockOk, occCheck: occCheck, weekReport: weekReport, ruleCheck: ruleCheck, rtCheck: rtCheck, resVer: resVer, noteTidy: noteTidy, priceHint: priceHint, replyTpl: replyTpl, brief: brief, briefSend: briefSend, admCard: admCard, admCardSave: admCardSave, admCardPhoto: admCardPhoto, admCardAdd: admCardAdd, notiRetry: notiRetry };
     if (!fns[req.fn]) throw new Error('알 수 없는 요청입니다: ' + req.fn);
     out = { result: fns[req.fn].apply(null, [req.pin].concat(req.args || [])) };
   } catch (err) {
@@ -2556,6 +2556,40 @@ function smsCfg_() {
     relay: p.getProperty('SMS_RELAY') || '', relayToken: p.getProperty('SMS_RELAY_TOKEN') || '',
     via: p.getProperty('SMS_VIA') || 'solapi', gwUser: p.getProperty('GW_USER') || '', gwPass: p.getProperty('GW_PASS') || '', gwKey: p.getProperty('GW_KEY') || '', gwToken: p.getProperty('GW_APP_TOKEN') || '' };
 }
+// ── 솔라피 잔액 (화면 머리줄에 늘 보이게) ─────────────────────────────────────
+// 잔액은 **담아 둔 값만** 화면에 보냅니다. 1분마다 도는 문자함 확인이 잔액을 물어보러 나가면
+// 그 1분마다 중계 서버를 거쳐 솔라피까지 다녀오게 되고(느려지고 외부 접속 할당량을 씁니다),
+// 중계가 잠깐 막히면 화면 전체가 느려집니다. 채우는 것은 10분 트리거(smsTick · 최소 30분 간격)와
+// 문자 설정 화면뿐이라, 머리줄 숫자는 길어도 30분 안의 값입니다. 문자를 보내면 그 자리에서 비워
+// 다음 tick이 바로 새로 읽습니다.
+function solBalRead_(p) {
+  p = p || PropertiesService.getScriptProperties();
+  var v = p.getProperty('SOLAPI_BAL');
+  if (v === null || v === '') return null;
+  return { won: Number(v) || 0, at: p.getProperty('SOLAPI_BAL_AT') || '', err: p.getProperty('SOLAPI_BAL_ERR') || '' };
+}
+function solBalDrop_() {   // 문자를 보낸 뒤 — 다음 tick이 다시 물어보게 (숫자를 지우지는 않습니다, 그 동안 보여 줄 것이 없어지므로)
+  try { PropertiesService.getScriptProperties().deleteProperty('SOLAPI_BAL_AT'); } catch (e) { }
+}
+function solBalSync_(maxMin) {   // maxMin분보다 오래됐으면 새로 물어봅니다. 실패해도 던지지 않습니다.
+  var p = PropertiesService.getScriptProperties(), c = smsCfg_();
+  if (c.via === 'app' || !c.key || !c.secret) return null;   // 폰 앱으로 보내는 동안은 잔액이 뜻이 없다
+  var at = p.getProperty('SOLAPI_BAL_AT') || '';
+  if (at && maxMin > 0) {
+    var age = (new Date() - new Date(at.replace(/-/g, '/'))) / 60000;
+    if (age >= 0 && age < maxMin) return solBalRead_(p);
+  }
+  var now = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
+  try {
+    var b = solapi_('get', '/cash/v1/balance');
+    p.setProperty('SOLAPI_BAL', String(Number(b.balance || 0) + Number(b.point || 0)));
+    p.setProperty('SOLAPI_BAL_AT', now); p.deleteProperty('SOLAPI_BAL_ERR');
+  } catch (e) {
+    // 못 읽어도 **지난 숫자는 남겨 둡니다** — 0원으로 보이면 충전한 줄 알고 또 충전하게 됩니다.
+    p.setProperty('SOLAPI_BAL_AT', now); p.setProperty('SOLAPI_BAL_ERR', String(e && e.message || e).slice(0, 120));
+  }
+  return solBalRead_(p);
+}
 function solapi_(method, path, body) {
   var c = smsCfg_(); if (!c.key || !c.secret) throw new Error('문자 설정에 API Key·Secret을 넣어 주세요.');
   var date = new Date().toISOString(), salt = Utilities.getUuid().replace(/-/g, '');
@@ -2594,6 +2628,7 @@ function smsSendRaw_(to, text, meta) {
   var j = solapi_('post', '/messages/v4/send', { message: msg });
   if (j.statusCode && !/^2/.test(String(j.statusCode))) throw new Error(j.statusMessage || ('발송 실패 ' + j.statusCode));
   smsSentLog_(n, text, meta);
+  solBalDrop_();   // 돈이 나갔으니 담아 둔 잔액은 낡았다 — 다음 tick이 새로 읽는다
   return j;
 }
 // 폰 앱을 거치지 않고 바로 보낸 문자(솔라피 API·sms-gate 폰)를 문자함 '보냄'에 남긴다.
@@ -2988,6 +3023,7 @@ function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시
   var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
   try {
     PropertiesService.getScriptProperties().setProperty('SMS_TICK_AT', String(Date.now()));
+    try { solBalSync_(30); } catch (e) { }  // 솔라피 잔액을 담아 둠 (화면 머리줄이 이 값을 읽는다 — 화면은 묻지 않는다)
     try { smsAskScan_(); } catch (e) { }   // 당일예약 '보낼까요?' 목록도 함께 훑음
     try { smsDelay_(); } catch (e) { }     // '5분후~3시간후' 기준 문구 (예약확인 등)
     var list = smsTemplates_().filter(function (t) { return t.base === '입실일' || t.base === '퇴실일'; }); if (!list.length) return;   // 지연 문구는 위 smsDelay_에서 이미 처리
@@ -3345,7 +3381,8 @@ function smsInbox(pin, opt) {   // 관리자: 문자함 (최근 400줄) · opt.r
     if (ch) sh.getRange(2, 9, lr - 1, 1).setValues(rd);   // 한 줄씩 쓰면 느려서 한 번에 씀
     if (!opt.count) return { ok: true, n: lr - 1 };   // 읽음 처리만 할 때는 목록을 다시 보내지 않음
   }
-  if (opt.count) { if (lr < 2) return { unread: 0, warn: 0, sent: 0, hold: [] };
+  if (opt.count) { var bal = smsBalOut_();   // 솔라피로 보내는 동안은 머리줄에 잔액을 보여 준다 (담아 둔 값만 — 여기서 묻지 않는다)
+    if (lr < 2) return { unread: 0, warn: 0, sent: 0, hold: [], bal: bal };
     var av = sh.getRange(2, 1, lr - 1, 10).getValues();
     var cv0 = av.filter(function (x) { return x[8] !== 'Y'; }), cv = cv0.filter(function (x) { return x[2] !== '보냄'; });
     // 아직 예약에 못 들어간 건 (새 예약 화면의 「등록 보류」 단추) — 취소 확인·환불 승인 같은 다른 경고는 뺌
@@ -3356,9 +3393,15 @@ function smsInbox(pin, opt) {   // 관리자: 문자함 (최근 400줄) · opt.r
           hotel: String(x[5] || ''), room: String(x[6] || ''), name: String(x[7] || ''),
           why: l1.replace(/^\[자동등록 실패\]\s*/, ''), text: t.slice(0, 1200) };
       });
-    return { unread: cv.length, warn: cv.filter(function (x) { return x[2] === '알림'; }).length, sent: cv0.length - cv.length, hold: hold }; }
+    return { unread: cv.length, warn: cv.filter(function (x) { return x[2] === '알림'; }).length, sent: cv0.length - cv.length, hold: hold, bal: bal }; }
   var from = Math.max(2, lr - (Number(opt.n) || 250) + 1), vals = lr >= 2 ? sh.getRange(from, 1, lr - from + 1, 10).getValues() : [];
   return { rows: vals.map(function (v) { return { id: String(v[0]), at: v[1] instanceof Date ? Utilities.formatDate(v[1], tz_(), 'yyyy-MM-dd HH:mm') : String(v[1]).slice(0, 16), kind: v[2], num: /^[0-9]+$/.test(String(v[3])) ? telKey_(v[3]) : String(v[3]), text: String(v[4]).slice(0, 1500), hotel: v[5], room: String(v[6]), name: String(v[7]), read: v[8] === 'Y', note: String(v[9] || '') }; }), seen: PropertiesService.getScriptProperties().getProperty('GW_SEEN') || '' };
+}
+// 머리줄에 보낼 잔액. 폰 앱으로 보내는 동안은 null — 화면도 그때는 아예 안 보여 줍니다.
+function smsBalOut_() {
+  var c = smsCfg_(); if (c.via === 'app' || !c.key || !c.secret) return null;
+  var b = solBalRead_();
+  return { won: b ? b.won : null, at: b ? b.at : '', err: b ? b.err : '', wait: gwCount_() };
 }
 function telShow_(n) { var d = telKey_(n); return d.length === 11 ? d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7) : d.length === 10 ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : String(n || ''); }
 function ownerFwdText_(hotel, room, name, num, kind, text, at) {   // 소유주에게 전달할 문구
@@ -3527,7 +3570,9 @@ function smsConfig(pin, cfg) {   // 관리자: 문자 설정 보기·저장 (Sec
   out.phone = pp.getProperty('SMS_PHONE') || ''; out.dual = pp.getProperty('SMS_DUAL') === 'Y';
   if (c.via === 'app') { out.hasKey = !!c.gwToken; out.gwToken = c.gwToken; out.gwWait = gwCount_(); out.url = ScriptApp.getService().getUrl(); }
   else if (c.via === 'phone') out.hasKey = !!(c.gwUser && c.gwPass && c.gwKey);
-  else if (out.hasKey) { try { var b = solapi_('get', '/cash/v1/balance'); out.balance = Number(b.balance || 0); out.point = Number(b.point || 0); } catch (e) { out.balErr = String(e && e.message || e); } }
+  else if (out.hasKey) { try { var b = solapi_('get', '/cash/v1/balance'); out.balance = Number(b.balance || 0); out.point = Number(b.point || 0);
+      pp.setProperty('SOLAPI_BAL', String(out.balance + out.point)); pp.setProperty('SOLAPI_BAL_AT', Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss')); pp.deleteProperty('SOLAPI_BAL_ERR');   // 머리줄 숫자도 같이 새로 맞춰 둔다
+    } catch (e) { out.balErr = String(e && e.message || e); } }
   try { out.hnames = JSON.parse(p.getProperty('SMS_HNAMES') || '{}'); } catch (e) { out.hnames = {}; }
   if (out0.filled !== undefined) out.filled = out0.filled;
   return out;
@@ -3572,6 +3617,12 @@ function smsConnect(pin, to, url) {   // 관리자: 다른 폰에 '객실문자 
 }
 function smsTest(pin, to) { checkPin_(pin); adminOnly_(); var r = smsSendRaw_(to, '[객실관리] 문자 발송 시험입니다.'); return { ok: true, queued: !!(r && r.queued) }; }
 // 관리자: 「문자대기」에 남은 대기·실패 문자를 지금 쓰는 길(API)로 내보냄 — 폰 앱에서 API로 바꾼 직후 밀린 문자를 비우는 용도
+// 관리자: 머리줄 잔액 칩을 누르면 — 지금 바로 다시 읽습니다 (담아 둔 값을 기다리지 않고)
+function smsBal(pin) {
+  checkPin_(pin); adminOnly_();
+  var b = solBalSync_(0) || {};
+  return { won: b.won === undefined ? null : b.won, at: b.at || '', err: b.err || '', wait: gwCount_() };
+}
 function gwFlush(pin, hours) {
   checkPin_(pin); adminOnly_();
   var c = smsCfg_(); if (c.via === 'app') throw new Error('지금은 폰 앱으로 보냅니다 — 폰 앱이 가져가므로 이 단추는 쓰지 않습니다.');
@@ -5606,7 +5657,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-03.878e04c7';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-04.27b7ab16';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
