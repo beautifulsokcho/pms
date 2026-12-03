@@ -204,6 +204,7 @@ tr.dirty td{background:var(--hold-soft)}
 .conf-list{display:grid;gap:6px;margin:10px 0}
 .dtbl{border-collapse:collapse;margin:4px 0 0;font-size:12px;width:100%}
 .dtbl td{padding:1px 5px;vertical-align:top;border-top:1px solid #e6eaec}
+.dtbl th{padding:1px 5px;text-align:left;color:#555;white-space:nowrap;border-bottom:1px solid #e6eaec}
 .dtbl td:first-child{color:#555;white-space:nowrap}
 .dtbl td.o{color:#999;text-decoration:line-through}
 .dtbl td.a{color:#888;text-align:center;width:1em}
@@ -563,7 +564,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-04a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-04c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3670,7 +3671,7 @@ function smsPanel(){var box=$('#aExtra');   // 문자 설정: 객실문자 앱(�
     var api=st.via==='solapi';
     var stat=api?('<b>솔라피 API로 보냅니다</b> (폰 없이 · 폰 앱은 쉽니다)'+(st.hasKey?' · API Key …'+esc(st.keyTail||''):' · <span class="err">API Key가 없습니다</span>')
         +(st.relay?' · 중계 '+esc(String(st.relay).replace(/^https?:\/\//,''))+(st.hasRelayToken?'':' <span class="err">(열쇠 없음)</span>'):' · <span class="err">중계 서버 없음 — 솔라피가 거절합니다</span>')
-        +(st.balance!=null?' · 잔액 <b>'+(Number(st.balance)+Number(st.point||0)).toLocaleString()+'원</b>'+((Number(st.balance)+Number(st.point||0))<1000?' <span class="err">(충전하세요)</span>':''):st.balErr?' · <span class="err">잔액을 못 읽음: '+esc(st.balErr)+'</span>':'')
+        +(st.balance!=null?' · 잔액 <b>'+Math.floor(Number(st.balance)+Number(st.point||0)).toLocaleString()+'원</b>'+((Number(st.balance)+Number(st.point||0))<1000?' <span class="err">(충전하세요)</span>':''):st.balErr?' · <span class="err">잔액을 못 읽음: '+esc(st.balErr)+'</span>':'')
         +' · 대기 '+(st.gwWait||0)+'건')
       :!ok?'<span class="err">아직 연결 전 — [저장]을 누른 뒤 [폰 앱에 연결]</span>':
       '폰 앱 마지막 확인 <b>'+esc(st.gwSeen||'없음')+'</b>'+(gs.paused?' · <span class="err">해외 로밍으로 멈춤</span>':'')+(gs.battery!=null&&gs.battery>=0?' · 배터리 '+esc(gs.battery)+'%':'')+' · 대기 '+(st.gwWait||0)+'건';
@@ -3685,7 +3686,8 @@ function smsPanel(){var box=$('#aExtra');   // 문자 설정: 객실문자 앱(�
         '<div class="f"><label for="apRelay">중계 서버 주소 <span class="note">(필수)</span></label><input id="apRelay" inputmode="url" value="'+esc(st.relay||'')+'" placeholder="https://123-45-67-89.sslip.io"></div>'+
         '<div class="f"><label for="apRelayT">중계 열쇠</label><input id="apRelayT" type="password" autocomplete="off" placeholder="'+(st.hasRelayToken?'등록됨 — 바꿀 때만 입력':'중계 서버 설치 끝에 찍히는 값')+'"></div>'+
         '<div class="f full"><p class="note"><b>솔라피는 문자 발송 API Key에 「허용 IP」를 반드시 등록하게 하고 클라우드 대역은 인정하지 않습니다.</b> 구글 서버가 나가는 IP는 수시로 바뀌어 등록할 수 없으므로, <b>고정 IP를 가진 중계 서버</b>를 한 대 두고 그곳을 거쳐 보냅니다. 그 서버의 IP를 솔라피 API Key의 허용 대상에 넣으세요. 비우면 솔라피로 바로 보내며, 거의 틀림없이 「허용되지 않은 IP」로 거절당합니다.</p></div></div>'+
-        '<div class="actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" id="apFlush" title="「문자대기」에 남아 있는 대기·실패 문자를 지금 API로 내보냅니다">대기 중인 문자 지금 보내기</button></div><div id="apOut"></div>'+
+        '<div class="actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" type="button" id="apFlush" title="「문자대기」에 남아 있는 대기·실패 문자를 지금 API로 내보냅니다">대기 중인 문자 지금 보내기</button>'+
+        '<button class="btn" type="button" id="apUse" title="솔라피에서 건당 얼마가 빠졌는지 — 잔액 변동내역">사용 내역</button></div><div id="apOut"></div>'+
       '</div>'+
       '<div class="form"><div class="f"><label for="gwFwd">회송 번호 <span class="note">(발신번호로 오는 문자메시지 수신)</span></label><select id="gwFwd">'+(function(){var L=(st.phones||[]).slice(),f=String(st.fwd||'');if(f&&!L.some(function(x){return x.n===f}))L.unshift({n:f,memo:''});return '<option value="">받지 않음</option>'+L.map(function(x){var t=x.n.length===11?x.n.slice(0,3)+'-'+x.n.slice(3,7)+'-'+x.n.slice(7):x.n;return '<option value="'+esc(x.n)+'"'+(x.n===f?' selected':'')+'>'+esc(t+(x.memo?' · '+x.memo:''))+'</option>'}).join('')})()+'</select></div></div>'+
       '<div class="form"><div class="f s"><label for="qzFrom">수면방해 금지 시작</label><input id="qzFrom" type="time" value="'+esc((st.quiet||{}).from||'')+'"></div>'+
@@ -3724,6 +3726,22 @@ function smsPanel(){var box=$('#aExtra');   // 문자 설정: 객실문자 앱(�
           '<p>'+r.n+'건 중 <b>'+r.ok+'건</b> 보냈습니다'+(r.fail?' · <span class="err">'+r.fail+'건 실패</span>':'')+'</p><ul class="note">'+
           (r.items||[]).map(function(x){return '<li>'+esc(x.to)+' · '+esc(x.what)+' — '+(x.ok?'보냄':'<span class="err">'+esc(x.why||'실패')+'</span>')+'</li>'}).join('')+'</ul>';
       }).catch(function(e){$('#apOut').innerHTML='<p class="err">'+esc(errText(e))+'</p>'}).then(function(){b2.disabled=false;b2.textContent='대기 중인 문자 지금 보내기'})};
+    if($('#apUse'))$('#apUse').onclick=function(){var b3=this;b3.disabled=true;b3.textContent='읽는 중…';
+      call('smsUsage',50).then(function(r){
+        if(!r||r.off){$('#apOut').innerHTML='<p class="note">'+esc((r&&r.why)||'사용 내역을 읽을 수 없습니다.')+'</p>';return}
+        var L=r.rows||[];
+        $('#apOut').innerHTML='<p>최근 '+r.n+'건'+(r.more?' (더 있음)':'')+' · 쓴 돈 <b>'+Math.abs(r.used).toLocaleString()+'원</b>'+
+          (r.sends?' · 발송 '+r.sends+'건 · <b>통당 평균 '+Math.abs(r.avg).toLocaleString()+'원</b>':'')+
+          (r.fill?' · 충전 '+r.fill.toLocaleString()+'원':'')+'</p>'+
+          '<div style="overflow:auto"><table class="dtbl"><tr><th>시각</th><th>종류</th><th style="text-align:right">금액</th><th style="text-align:right">남은 잔액</th><th>메모</th></tr>'+
+          L.map(function(x){return '<tr><td>'+esc(x.at)+'</td><td>'+esc(x.type)+'</td>'+
+            '<td style="text-align:right'+(x.won<0?';color:#c62828':'')+'">'+(x.won>0?'+':'')+x.won.toLocaleString()+'</td>'+
+            '<td style="text-align:right">'+Math.floor(x.after).toLocaleString()+'</td>'+
+            '<td>'+esc(x.memo||x.how||'')+'</td></tr>'}).join('')+'</table></div>'+
+          '<p class="note">「SERVICE-CHARGE」가 문자 발송으로 빠진 돈입니다. 한 번에 여러 통을 보내면 한 줄(그룹)로 묶여 나옵니다.</p>';
+      }).catch(function(e){var m=errText(e);
+        $('#apOut').innerHTML='<p class="err">'+esc(m)+'</p>'+(/403|forbidden/i.test(m)?'<p class="note">중계 서버가 이 경로를 아직 허용하지 않습니다. 중계 서버에서 아래를 한 번 실행하세요.<br><code>echo \'RELAY_PATHS=/messages/v4/send,/cash/v1/balance,/cash/v1/balance/history\' | sudo tee -a /etc/smsrelay.env &amp;&amp; sudo systemctl restart smsrelay</code></p>':'');
+      }).then(function(){b3.disabled=false;b3.textContent='사용 내역'})};
     $('#smsSave').onclick=function(){var b=this;b.disabled=true;
       var vv=$('#smsVia')?$('#smsVia').value:'app';
       var cfg={via:vv,fwd:$('#gwFwd').value.trim(),on:$('#smsOn').checked,kw:$('#smsKw').value,blocks:$('#smsBlk').value,
@@ -3968,12 +3986,12 @@ function balDraw(b){var e=$('#balBtn');if(!e)return;
   if(!b||ROLE||DEMO||!LIVE){e.hidden=true;return}   // 폰 앱으로 보내는 중이면 서버가 null을 준다 → 칩이 사라진다
   BAL=b;e.hidden=false;
   var w=(b.won===null||b.won===undefined)?null:Number(b.won);
-  e.textContent='💳 '+(w===null?'잔액 ?':w.toLocaleString()+'원')+(b.wait?' · 대기 '+b.wait:'');
+  e.textContent='💳 '+(w===null?'잔액 ?':Math.floor(w).toLocaleString()+'원')+(b.wait?' · 대기 '+b.wait:'');
   e.classList.toggle('bal-dan',w!==null&&w<1000);
   e.classList.toggle('bal-warn',w!==null&&w>=1000&&w<5000);
   e.classList.toggle('bal-old',!!b.err);
   e.title='솔라피 잔액 (충전액+포인트)'+(b.at?' · '+String(b.at).slice(5,16)+' 기준':'')
-    +(w!==null?'\n장문 29원 · 단문 13원 — 장문 '+Math.floor(w/29).toLocaleString()+'통쯤 보낼 수 있습니다':'')
+    +(w!==null?'\n정확히 '+w.toLocaleString()+'원 (솔라피는 소수점까지 차감합니다)':'')
     +(b.err?'\n못 읽음: '+b.err+' (아래 숫자는 그 전에 읽은 값입니다)':'')
     +(b.wait?'\n보내지 못하고 대기 중인 문자 '+b.wait+'건':'')
     +'\n누르면 지금 바로 다시 읽습니다.';
@@ -3981,7 +3999,7 @@ function balDraw(b){var e=$('#balBtn');if(!e)return;
 function balInit(){var e=$('#balBtn');if(!e)return;
   e.onclick=function(){var t=this.textContent;this.textContent='읽는 중…';this.disabled=true;
     call('smsBal').then(function(r){balDraw(r);
-      toast(r&&r.err?'잔액을 못 읽었습니다 — '+r.err:'솔라피 잔액 '+Number(r.won||0).toLocaleString()+'원')})
+      toast(r&&r.err?'잔액을 못 읽었습니다 — '+r.err:'솔라피 잔액 '+Math.floor(Number(r.won||0)).toLocaleString()+'원')})
       .catch(function(e2){toast(errText(e2));var el=$('#balBtn');if(el)el.textContent=t})
       .then(function(){var el=$('#balBtn');if(el)el.disabled=false})};
 }

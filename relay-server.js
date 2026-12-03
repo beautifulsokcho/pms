@@ -19,7 +19,8 @@ const UP = 'api.solapi.com';
 const MAX_BODY = 256 * 1024;      // 문자 한 통이 이보다 클 일은 없습니다
 const TIMEOUT = 20000;
 
-const PATHS = String(process.env.RELAY_PATHS || '/messages/v4/send,/cash/v1/balance')
+// 허용 경로: 보내기 · 잔액 · 잔액 변동내역(사용 내역 — 건당 얼마가 빠졌는지 보려면 필요합니다)
+const PATHS = String(process.env.RELAY_PATHS || '/messages/v4/send,/cash/v1/balance,/cash/v1/balance/history')
   .split(',').map(s => s.trim()).filter(Boolean);
 
 if (!TOKEN || TOKEN.length < 16) {
