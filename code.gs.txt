@@ -4266,16 +4266,20 @@ function syncAirbnb_(back) {
     // 달력이 **예약 0건**을 돌려주면 "전부 사라졌다"보다 **주소가 잘못됐을 가능성**이 훨씬 큽니다.
     // 2026-11-28 마리나베이 544호: 달력연결에 551호와 **같은 iCal 주소**가 들어가 있었고 그 달력은 0건이라,
     // 멀쩡한 11/28·12/31 예약 두 건이 「사라짐」으로 찍혔습니다. 그래서 0건인 호실은 판정을 보류하고 알립니다.
-    var zero = [];
+    var zero = [], goneNew = [];
     for (var q = 1; q < vals.length; q++) {
       var w = vals[q]; if (!w[27] || w[23]) continue;
       var wk = w[1] + '|' + String(w[2]).trim();
       if (okRoom[wk] !== true || fmt_(w[6]) < today || seen[String(w[27])]) continue;
       if (!(byRoom[wk] || []).length) { if (zero.indexOf(wk) < 0) zero.push(wk); continue; }   // 0건 달력 → 보류
-      if (String(w[28]).indexOf('취소 확인') < 0) rv.getRange(q + 1, 29).setValue('달력에서 사라짐 · 취소 확인 필요 ' + stamp);
+      if (String(w[28]).indexOf('취소 확인') < 0) {
+        rv.getRange(q + 1, 29).setValue('달력에서 사라짐 · 취소 확인 필요 ' + stamp);
+        goneNew.push({ r: q + 1, h: w[1], room: String(w[2]).trim(), name: String(w[3] || ''), ci: fmt_(w[6]), co: fmt_(w[7]) });
+      }
       flagged++;
     }
     try { if (zero.length || dupUrl.length) syncWarn_(zero, dupUrl, stamp); } catch (e) { }
+    try { if (goneNew.length) goneWarn_(goneNew); } catch (e) { }   // 사라진 예약은 **바로** 알립니다 (전에는 그 줄에만 적어 아무도 못 봤습니다)
     SpreadsheetApp.flush();
     var fixed = 0; try { fixed = syncFix_(); } catch (e) { }   // 등록시각·방막기가 빠진 달력 예약을 스스로 고침
     try { lnoFill_(false); } catch (e) { }   // 객실 리스팅번호(37열)에 빈 칸이 있으면 예약 비고에서 읽어 채움
@@ -4364,6 +4368,32 @@ function syncWarn_(zero, dupUrl, stamp) {
   }
   inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '달력 주소 확인']);
+}
+// 달력에서 사라진 예약은 **자동 취소하지 않습니다** — 달력이 잠깐 비거나 iCal 주소가 틀려도 사라진 것처럼 보이므로
+// (2026-11-28 마리나베이 544호). 그래서 사람이 확인해야 하는데, 전에는 그 예약의 **달력확인 칸에만** 적어 두어
+// 아무도 보지 않았습니다 — 2026-12-03에 1504호 민주(2027-01-01) 건이 **11/17에 찍히고 16일 동안** 방치된 것을 알았습니다.
+// 이제 찍는 순간 문자함에 알리고(여기), 처리되지 않은 것은 아침 브리핑이 매일 다시 올립니다(calGone_).
+function goneWarn_(list) {
+  var d = function (s) { s = String(s || ''); return s.length >= 10 ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : s; };
+  var lines = ['[취소 확인 필요] 달력에서 사라진 예약 ' + list.length + '건 — 장부에는 아직 살아 있습니다'];
+  list.slice(0, 20).forEach(function (x) {
+    lines.push('  · ' + x.h + ' ' + x.room + '호 ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)');
+  });
+  lines.push('→ 플랫폼에서 정말 취소된 것이면 예약검색에서 찾아 취소해 주세요. 달력 주소가 바뀐 것일 수도 있으니 먼저 확인하세요.');
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '취소 확인 필요']);
+}
+// 「달력에서 사라짐」이 찍혔는데 **아직 취소도 안 되고 입실일도 지나지 않은** 예약. 아침 브리핑이 매일 올립니다.
+// 지난 날짜는 뺍니다 — 이미 지나간 예약은 취소해도 달라지는 것이 없고, 매일 쌓이면 브리핑이 소음이 됩니다.
+function calGone_() {
+  var today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), out = [];
+  svals_('예약', 29).forEach(function (v, i) {
+    if (v[23] || String(v[28] || '').indexOf('사라짐') < 0) return;
+    var ci = fmt_(v[6]); if (!ci || ci < today) return;
+    out.push({ h: v[1], room: String(v[2]).trim(), name: String(v[3] || ''), ci: ci, co: fmt_(v[7]), r: i + 2,
+      at: (String(v[28]).match(/(\d{4}-\d{2}-\d{2})/) || [])[1] || '' });
+  });
+  return out.sort(function (a, b) { return a.ci < b.ci ? -1 : (a.ci > b.ci ? 1 : 0); }).slice(0, 20);
 }
 function syncInbox_(fresh) {
   if (!fresh || !fresh.length) return;
@@ -5576,7 +5606,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-02.3f71325c';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-03.878e04c7';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6303,6 +6333,7 @@ function briefData_() {
   try { d.cols = colsCheck_(); } catch (e) { d.cols = []; d.err.push('시트 열: ' + (e && e.message || e)); }
   try { d.cwp = cwPpl_(false); } catch (e) { d.cwp = []; d.err.push('청소 인원: ' + (e && e.message || e)); }
   try { d.smsf = smsFail_(); } catch (e) { d.smsf = []; d.err.push('문자 실패: ' + (e && e.message || e)); }
+  try { d.gone = calGone_(); } catch (e) { d.gone = []; d.err.push('달력 사라짐: ' + (e && e.message || e)); }
 
   // ⑤ 만실 임박 — 앞으로 2주
   try {
@@ -6348,7 +6379,7 @@ function briefData_() {
 
   // 보낼지 말지는 '처리하면 사라지는 것'만으로 셈 — 쌓여 있는 알림·만실·주소록은 보여만 줌
   d.todo = d.cleanNo.length + d.cleanMiss.length + d.blk.length + d.open.length + d.pend
-         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length + (d.cwp || []).length + (d.smsf || []).length;
+         + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length + (d.cwp || []).length + (d.smsf || []).length + (d.gone || []).length;
   return d;
 }
 function briefLine_(label, list, max) {   // '제목 n건' + 줄바꿈 목록 (너무 길면 '…외 n건')
@@ -6381,6 +6412,8 @@ function briefText_(d) {
   });
   if ((d.dup || []).length) L.push(briefLine_('■ ⚠ 같은 예약이 두 줄 (문자·정산이 두 번 잡힙니다 — 예약검색에서 한 줄을 취소하세요)',
     d.dup.map(function (x) { return x.hotel + ' ' + x.room + '호 ' + (x.name || '이름 없음') + ' ' + x.ci + ' · ' + x.a + '행 · ' + x.b + '행 (' + x.why + ')'; })));
+  if ((d.gone || []).length) L.push(briefLine_('■ ⚠ 달력에서 사라진 예약 (취소가 안 되어 있습니다 — 플랫폼에서 확인하고 취소하거나, 달력 주소를 고치세요)',
+    d.gone.map(function (x) { return x.h + ' ' + x.room + '호 ' + x.ci + '~' + x.co + ' ' + (x.name || '이름 없음') + ' · ' + x.r + '행' + (x.at ? ' · ' + x.at + '에 사라짐' : ''); })));
   if (d.unread || d.warn) L.push('■ 문자함: 안 읽은 손님 문자 ' + d.unread + '건' + (d.warn ? ' · 알림 ' + d.warn + '건' : '') + (d.sent ? ' · 보낸 문자 ' + d.sent + '건' : ''));
   if (d.settle) L.push('■ ' + d.settle);
 
