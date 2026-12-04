@@ -564,7 +564,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-04d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-04e';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1182,7 +1182,10 @@ var REC_MODE='recent';   // 최근 입력 / 알림·메일 자동등록만 보�
 function telDig(n){n=String(n==null?'':n).replace(/\D/g,'');
   if(n.indexOf('82')===0&&n.length>=11)n='0'+n.slice(2);
   if(n&&n.charAt(0)!=='0'&&n.length>=9&&n.length<=11)n='0'+n;return n}
-function telBad(v){var k=telDig(v[R.tel]);if(!k)return '';   // 번호가 아예 없는 것은 autoMiss가 따로 알린다
+function telBad(v){
+  if(String(v[R.plat]||'ABNB')==='ABNB')return '';   // 에어비앤비는 자동문자를 쓰지 않는다 (연락처도 「뒤4자리 9008」 같은 자리표시) — 띄우면 잔소리만 된다
+  var k=telDig(v[R.tel]);if(!k)return '';            // 번호가 아예 없는 것은 autoMiss가 따로 알린다
+  if(k.replace(/^0/,'').length<7)return '';          // 「뒤4자리 9008」·「만료」처럼 번호 모양이 아닌 자리표시 — 고칠 번호가 없다
   if(/^01[016789]\d{7,8}$/.test(k)||/^050\d{6,}$/.test(k))return '';
   if(/^1[5-9]/.test(k))return '대표번호 '+k+' — 문자를 받을 수 없습니다';
   if(/^070/.test(k))return '인터넷전화 '+k+' — 문자를 받을 수 없습니다';
