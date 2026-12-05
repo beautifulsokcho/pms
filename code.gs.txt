@@ -2987,6 +2987,28 @@ function smsDelay_() {
   });
   return n;
 }
+// 「예약확인」이 나가기 전에 「이용안내」가 먼저 나가지 않게 — 2026-12-05 써밋베이 1004호 이시우:
+//   16:49 등록 → **16:50 이용안내(비밀번호)** → 17:08 예약확인. 확정 안내에 "입실 당일 오전 12시에 출입 방법을
+//   안내해 드리겠습니다"가 적혀 있어 앞뒤가 완전히 뒤집혔습니다. 당일 12시가 지나 들어온 예약은 이용안내의 보낼
+//   시각(12:05)이 **이미 지나 있어** 바로 나가는데, 예약확인은 '등록 + 10분'이라 뒤에 나옵니다.
+// 그래서 등록 기준 문구가 곧 나갈 예정이면 입실일·퇴실일 기준 문구를 그때까지 미룹니다.
+// **30분까지만** 미룹니다 — 수면방해 금지 시간에 걸려 예약확인이 다음 날 아침으로 밀린 경우까지 기다리면
+// 이미 들어와 있는 손님이 비밀번호를 하룻밤 못 받습니다. 그때는 순서를 포기하고 먼저 보냅니다.
+var SMS_HOLD_MIN_ = 30;
+function regWait_(v, sent, now) {
+  var list = smsTemplates_().filter(function (t) { return SMS_OFF_[t.base] > 0; });   // '…후' 꼴 = 등록 기준 (예약확인·당일예약)
+  if (!list.length) return 0;
+  var key = smsResKey_(v), best = 0, kinds = {};
+  list.forEach(function (t) { kinds[t.kind] = 1; });
+  Object.keys(kinds).forEach(function (k) {
+    if (sent[key + '|' + k]) return;                              // 이미 나갔으면 기다릴 것이 없다
+    var t = smsPick_(k, v, list); if (!t) return;
+    var due = smsDueReg_(t, v); if (!due || now >= due) return;    // 보낼 시각이 지났는데 안 나간 것은 기다리지 않는다 (영원히 막히지 않게)
+    if (due - now > SMS_HOLD_MIN_ * 60000) return;                 // 너무 멀면 기다리지 않는다
+    if (!best || due < best) best = due;
+  });
+  return best;
+}
 function smsAsk(pin) {   // 관리자 화면: 물어볼 당일예약 문자 (먼저 훑고 '대기'만 돌려줌)
   checkPin_(pin); adminOnly_();
   try { smsAskScan_(); } catch (e) { }
@@ -3052,6 +3074,7 @@ function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시
     vals.forEach(function (v, i) {
       var ci = fmt_(v[6], false); if (!ci || ci < lo || ci > hi || v[23] || !String(v[4] || '').replace(/\D/g, '')) return;
       var key = smsResKey_(v), kinds = {};
+      var hold = regWait_(v, sent, now);   // 예약확인이 곧 나갈 예정이면 그 뒤로 미룬다 (순서가 뒤집히지 않게)
       list.forEach(function (t) { if (smsMatch_(t, v) >= 0) kinds[t.kind] = 1; });
       Object.keys(kinds).forEach(function (k) {
         if (sent[key + '|' + k]) return;
@@ -3059,6 +3082,7 @@ function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시
         if (contSkip_(v, t.base, vals)) return;   // 연속예약: 이어 묵는 입실 안내·안 나가는 퇴실 안내는 거름
         if (t.sdOff && smsSameDay_(v)) return;    // 「당일예약 제외 Y」: 예약한 날 바로 입실하는 건에는 보내지 않음
         var due = smsDue_(t, v, now); if (!due || now < due) return;
+        if (hold) return;   // 예약확인보다 먼저 나가지 않게 — 다음 tick에 둘이 순서대로 나간다
         if (now - due > (t.late > 0 ? t.late * 60000 : 24 * 3600000)) return;   // 「늦으면 안 보냄(분)」 — 비우면 예전처럼 24시간
         try { smsDo_(sh, i + 2, k, false, sent); } catch (e) { }
       });
@@ -5698,7 +5722,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-04.7665ff2c';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-05.8e6e5a22';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
