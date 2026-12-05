@@ -2857,9 +2857,19 @@ function smsAuto_(rows) {   // 새 예약 저장 직후: 기준 '예약 즉시' 
   var sh = SpreadsheetApp.getActive().getSheetByName('예약'), today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), list = smsTemplates_(), sent = smsSentMap_();
   rows.forEach(function (r) {
     try {
-      var v = sh.getRange(r, 1, 1, 46).getValues()[0], ci = fmt_(v[6], false);
+      var v = sh.getRange(r, 1, 1, 51).getValues()[0], ci = fmt_(v[6], false);   // 50열(등록시각)까지 — 당일예약 판단에 필요
       if (v[23] || !ci || ci < today || !String(v[4] || '').replace(/\D/g, '')) return;
-      smsKinds_(v).forEach(function (k) { var t = smsPick_(k, v, list); if (t && t.base === '예약 즉시') { try { smsDo_(sh, r, k, false, sent); } catch (e) { } } });
+      smsKinds_(v).forEach(function (k) {
+        var t = smsPick_(k, v, list); if (!t || t.base !== '예약 즉시') return;
+        if (k === SMS_ASK_KIND_) {
+          // 「당일예약」은 **조건을 모두 갖춘 당일 입실 건에만** 보냅니다. 이 검사가 없으면 base가 '예약 즉시'라는 이유만으로
+          // 몇 주 뒤에 들어올 손님에게도 '오늘 입실 안내드립니다 + 출입문 비밀번호'가 나갑니다 (2026-12-05 켜기 전에 잡음).
+          if (!smsSameDay_(v)) return;                      // 먼저 싸게 걸러낸다 (아래 전체 읽기를 피하려고)
+          var lr2 = sh.getLastRow(); if (lr2 < 2) return;
+          if (smsSameDayWhy_(v, sh.getRange(2, 1, lr2 - 1, 51).getValues()) !== '') return;   // 자동등록 여부·겹치는 예약까지
+        }
+        try { smsDo_(sh, r, k, false, sent); } catch (e) { }
+      });
     } catch (e) { }
   });
   smsTick();
@@ -2908,6 +2918,18 @@ function smsSameDay_(v) {   // 예약한 날 바로 입실하는 예약인가 (�
   var ci = fmt_(v[6], false); if (!ci) return false;
   var reg = smsRegStr_(v); if (reg) return reg.slice(0, 10) === ci;
   var bk = fmt_(v[5], false); return !!bk && bk === ci;
+}
+// 「당일예약」 문구가 이 예약을 맡는가. 맡으면 **예약확인과 입실일 기준 안내(이용안내·입실오전안내)를 보내지 않습니다** —
+// 당일예약 한 통에 확정과 비밀번호가 다 들어 있어, 안 막으면 손님이 같은 안내를 두세 번 받습니다.
+// 조건이 하나라도 안 맞으면(자동등록이 아님·겹치는 예약 있음·연락처 없음 등) 당일예약은 나가지 않으므로
+// 그때는 **예전대로 예약확인과 이용안내가 나갑니다** — 안 그러면 손님이 아무것도 못 받습니다.
+// 기준이 '예약 즉시'이고 SMS_OFF_['예약 즉시'] = 0이라, 전에 쓰던 `SMS_OFF_[t.base] > 0`은 이 문구를 걸러 버렸습니다
+// (2026-12-05 확인: 그래서 당일예약을 켜도 예약확인이 그대로 나갔습니다).
+function dayCover_(v, rows) {
+  var list = smsTemplates_().filter(function (t) { return t.kind === SMS_ASK_KIND_ && SMS_OFF_[t.base] != null; });
+  if (!list.length) return false;
+  if (!smsPick_(SMS_ASK_KIND_, v, list)) return false;
+  return smsSameDayWhy_(v, rows) === '';
 }
 function smsSameDayWhy_(v, rows) {   // 당일예약 조건 — 맞으면 '' , 아니면 안 맞는 까닭
   var ci = fmt_(v[6], false), reg = smsRegStr_(v);
@@ -2961,7 +2983,6 @@ function smsDelay_() {
   var c = smsCfg_(); if (!c.on || !smsReady_(c)) return 0;
   var all = smsTemplates_(), list = all.filter(function (t) { return t.kind !== SMS_ASK_KIND_ && SMS_OFF_[t.base] > 0; });
   if (!list.length) return 0;
-  var dayList = all.filter(function (t) { return t.kind === SMS_ASK_KIND_ && SMS_OFF_[t.base] > 0; });   // 「당일예약」 문구
   var kinds = {}; list.forEach(function (t) { kinds[t.kind] = 1; });
   var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh ? sh.getLastRow() : 0; if (lr < 2) return 0;
   var rows = sh.getRange(2, 1, lr - 1, Math.min(sh.getMaxColumns(), 51)).getValues();
@@ -2975,7 +2996,7 @@ function smsDelay_() {
       if (!String(v[4] || '').replace(/\D/g, '')) return;             // 연락처 없음 (에어비앤비 등)
       var reg = smsRegStr_(v); if (!reg || reg.slice(0, 10) < lo) return;
       // 「당일예약」이 맡는 예약(입실일 = 등록일)은 건너뜀 — 「예약확인」도 '예약이 확정되었습니다'로 시작해서 손님이 같은 안내를 두 번 받게 됩니다
-      if (dayList.length && smsPick_(SMS_ASK_KIND_, v, dayList) && smsSameDayWhy_(v, rows) === '') return;
+      if (dayCover_(v, rows)) return;
       var key = smsResKey_(v);
       Object.keys(kinds).forEach(function (k) {
         if (sent[key + '|' + k]) return;
@@ -3081,6 +3102,9 @@ function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시
         var t = smsPick_(k, v, smsTemplates_cache_(list)); if (!t) return;
         if (contSkip_(v, t.base, vals)) return;   // 연속예약: 이어 묵는 입실 안내·안 나가는 퇴실 안내는 거름
         if (t.sdOff && smsSameDay_(v)) return;    // 「당일예약 제외 Y」: 예약한 날 바로 입실하는 건에는 보내지 않음
+        // 당일예약 한 통이 확정·비밀번호를 다 담으므로 입실 안내는 건너뜀. 퇴실안내는 그대로 나갑니다.
+        // smsSameDay_가 아닐 때는 아예 재지 않습니다 — dayCover_가 예약 전체를 훑으므로(겹침 확인) 1,100줄마다 돌리면 느려집니다.
+        if (t.base === '입실일' && smsSameDay_(v) && dayCover_(v, vals)) return;
         var due = smsDue_(t, v, now); if (!due || now < due) return;
         if (hold) return;   // 예약확인보다 먼저 나가지 않게 — 다음 tick에 둘이 순서대로 나간다
         if (now - due > (t.late > 0 ? t.late * 60000 : 24 * 3600000)) return;   // 「늦으면 안 보냄(분)」 — 비우면 예전처럼 24시간
@@ -5722,7 +5746,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-05.8e6e5a22';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-05.5a9c4507';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
