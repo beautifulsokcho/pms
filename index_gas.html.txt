@@ -564,7 +564,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-04e';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-06a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3897,13 +3897,16 @@ function askTick(force){
   if(ROLE||!store('pin')||ASK.on||DEMO)return;
   if(!force&&(Date.now()<ASK.quiet||$('#modalRoot').innerHTML))return;   // 다른 창이 열려 있으면 다음에
   call('smsAsk').then(function(r){var list=(r&&r.items)||[];
-    if(!list.length){if(force)toast('보낼 당일예약 문자가 없습니다');return}
+    if(!list.length){if(force)toast('확인을 기다리는 문자가 없습니다');return}
     if($('#modalRoot').innerHTML)return;askShow(list[0],list.length)}).catch(function(e){if(force)toast(errText(e))});
 }
 function askShow(it,n){
   ASK.on=true;
-  modal('<h3>당일예약 문자를 보낼까요?</h3>'+
-    '<p class="note">'+esc(it.hotel)+' '+esc(it.room)+'호 · '+esc(it.name||'(이름 없음)')+' · '+esc(it.to)+'<br>보낼 때 '+esc(it.due)+(n>1?' · 기다리는 문자 '+n+'건':'')+'</p>'+
+  var late=/^늦은 입력/.test(String(it.due||''));
+  modal('<h3>'+esc(it.kind||'문자')+'를 보낼까요?</h3>'+
+    '<p class="note">'+esc(it.hotel)+' '+esc(it.room)+'호 · '+esc(it.name||'(이름 없음)')+' · '+esc(it.to)+'<br>'+
+      (late?'<b>'+esc(it.due)+'</b> — 입실일이 지난 뒤에 넣은 예약입니다. 카톡·전화로 이미 안내하셨는지 확인하세요.':'보낼 때 '+esc(it.due))+
+      (n>1?' · 기다리는 문자 '+n+'건':'')+'</p>'+
     '<div class="f full"><label for="askTx">보낼 문구 — 여기서 고쳐 바로 보낼 수 있습니다</label><textarea id="askTx" rows="8">'+esc(it.text)+'</textarea></div>'+
     '<p class="note err" id="askMsg"></p>'+
     '<div class="actions"><button class="btn" type="button" id="askLater">나중에</button><button class="btn warn" type="button" id="askHold">보류 (보내지 않음)</button><button class="btn pri" type="button" id="askSend">발송</button></div>',true);
