@@ -2044,6 +2044,8 @@ function integrated(pin, hotel, spec) {
     if (!x[1] || !x[8]) return; var d = x[3] ? String(fmt_(x[3], false)) : '', mk = String(fmt_(x[10] || x[0], true) || '').slice(0, 7);
     if (d ? inRange(x[3]) : (month ? mk === month : (mk && mk + '-01' <= pE && mk + '-31' >= pS))) used[x[1] + '|' + x[2]] = true; });
   var list = rooms.filter(function (x) { return x[1] === hotel && !/^\s*대체객실/.test(String(x[2])) && (activeIn(x) || used[x[1] + '|' + x[2]]); }).map(function (x) { return { h: x[1], r: String(x[2]), extra: false }; });   // 대체객실은 정산 제외
+  // 호실 번호순 — 객실 시트에 늦게 넣은 호실(마리나베이 609)이 표 뒤에 붙지 않게. 추가 객실(extra)은 아래에서 뒤에 붙인다
+  list.sort(function (a, b) { var x = Number(a.r), y = Number(b.r); return ((isNaN(x) ? 1e9 : x) - (isNaN(y) ? 1e9 : y)) || String(a.r).localeCompare(String(b.r)); });
   var hv = ht.getRange(2, 1, Math.max(ht.getLastRow() - 1, 1), Math.min(ht.getMaxColumns(), 20)).getValues().find(function (x) { return x[1] === hotel; });
   String(hv && hv[18] || '').split(',').forEach(function (t) {
     var m = t.trim().match(/^(.+?)\s+(\S+)$/); if (m) list.push({ h: m[1].trim(), r: m[2].replace(/호$/, ''), extra: true });
@@ -5810,7 +5812,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-06.35177e13';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-07.631bba18';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
