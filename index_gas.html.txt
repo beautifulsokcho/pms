@@ -567,7 +567,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-08a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-08b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3978,11 +3978,18 @@ function chatThread(room){
     var box2=$('#cbx');if(!box2)return;
     box2.innerHTML='<p><button type="button" class="btn" id="cbBack">‹ 목록</button> <b>'+esc(d.title||'')+'</b></p>'+
       '<div class="ibx-msgs" id="cbMsgs">'+(d.items.length?d.items.map(function(m){var out=m.who==='관리자';
-        return '<div class="ibx-m'+(out?' out':'')+'">'+esc(m.text)+'<small>'+(out?'나':esc(m.name||m.who))+' · '+esc(m.at)+'</small></div>'}).join('')
+        // 내가 올린 글은 지울 수 있습니다 — 자동 알림이 엉뚱한 호실에 올라갔을 때 되돌리는 길 (2026-12-08)
+        return '<div class="ibx-m'+(out?' out':'')+'">'+esc(m.text)+'<small>'+(out?esc(m.name==='자동 알림'?'자동 알림':'나'):esc(m.name||m.who))+' · '+esc(m.at)+
+          (out&&m.id?' · <a href="#" data-del="'+esc(m.id)+'">지우기</a>':'')+'</small></div>'}).join('')
         :'<div class="empty">아직 대화가 없습니다. 먼저 말을 걸어 보세요.</div>')+'</div>'+
       '<div class="f full"><label for="cbTx">보낼 말</label><textarea id="cbTx" rows="3"></textarea></div>'+
       '<div class="actions" style="justify-content:flex-start"><button class="btn pri" type="button" id="cbSend">보내기</button></div><p class="note err" id="cbMsg"></p>';
     var mm=$('#cbMsgs');mm.scrollTop=mm.scrollHeight;
+    mm.querySelectorAll('[data-del]').forEach(function(a){a.onclick=function(e){e.preventDefault();
+      if(!confirm('이 글을 지울까요?\n소유주 화면에서도 없어집니다. (상대가 이미 읽었다면 읽은 것은 되돌릴 수 없습니다)'))return;
+      var el=this;el.textContent='지우는 중…';
+      call('chatDel',el.dataset.del).then(function(){toast('지웠습니다');chatThread(room);if(CHAT.tick)CHAT.tick()})
+        .catch(function(e2){el.textContent='지우기';toast(errText(e2))})}});
     $('#cbBack').onclick=function(){chatOpen()};
     $('#cbSend').onclick=function(){var b=this,tx=$('#cbTx').value.trim();if(!tx){toast('내용을 쓰세요');return}b.disabled=true;
       call('chatSay',room,tx).then(function(){$('#cbTx').value='';chatThread(room);if(CHAT.tick)CHAT.tick()})

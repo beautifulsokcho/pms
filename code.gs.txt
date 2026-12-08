@@ -43,7 +43,7 @@ function doPost(e) {
   var out;
   try {
     var req = JSON.parse(e.postData.contents);
-    var fns = { ping: ping, getData: getData, saveRows: saveRows, report: report, syncAirbnb: syncAirbnb, autoSync: autoSync, myClean: myClean, myPin: myPin, myHistory: myHistory, myPay: myPay, myRoom: myRoom, mySave: mySave, myPhoto: myPhoto, ownerPin: ownerPin, ocrImage: ocrImage, smsConfig: smsConfig, smsTest: smsTest, smsSend: smsSend, smsRetryFailed: smsRetryFailed, smsBal: smsBal, smsUsage: smsUsage, gwFlush: gwFlush, gwPull: gwPull, gwPhone: gwPhone, gwContacts: gwContacts, gwNoti: gwNoti, gwDone: gwDone, gwInbox: gwInbox, smsInbox: smsInbox, smsInboxClear: smsInboxClear, smsBlock: smsBlock, smsFwdOwner: smsFwdOwner, smsReply: smsReply, smsNow: smsNow, smsConnect: smsConnect, mailSamples: mailSamples, mailRun: mailRun, mailPending: mailPending, mailDone: mailDone, integrated: integrated, exportXlsx: exportXlsx, codeInfo: codeInfo, codeUpdate: codeUpdate, roomCheck: roomCheck, smsAsk: smsAsk, smsAskDo: smsAskDo, nolCheck: nolCheck, nolUndo: nolUndo, chatRooms: chatRooms, chatRead: chatRead, chatSay: chatSay, myChat: myChat, myChatNew: myChatNew, hello: hello, installSms: installSms, smsLogList: smsLogList, blockOk: blockOk, occCheck: occCheck, weekReport: weekReport, ruleCheck: ruleCheck, rtCheck: rtCheck, resVer: resVer, noteTidy: noteTidy, priceHint: priceHint, replyTpl: replyTpl, brief: brief, briefSend: briefSend, admCard: admCard, admCardSave: admCardSave, admCardPhoto: admCardPhoto, admCardAdd: admCardAdd, notiRetry: notiRetry };
+    var fns = { ping: ping, getData: getData, saveRows: saveRows, report: report, syncAirbnb: syncAirbnb, autoSync: autoSync, myClean: myClean, myPin: myPin, myHistory: myHistory, myPay: myPay, myRoom: myRoom, mySave: mySave, myPhoto: myPhoto, ownerPin: ownerPin, ocrImage: ocrImage, smsConfig: smsConfig, smsTest: smsTest, smsSend: smsSend, smsRetryFailed: smsRetryFailed, smsBal: smsBal, smsUsage: smsUsage, gwFlush: gwFlush, gwPull: gwPull, gwPhone: gwPhone, gwContacts: gwContacts, gwNoti: gwNoti, gwDone: gwDone, gwInbox: gwInbox, smsInbox: smsInbox, smsInboxClear: smsInboxClear, smsBlock: smsBlock, smsFwdOwner: smsFwdOwner, smsReply: smsReply, smsNow: smsNow, smsConnect: smsConnect, mailSamples: mailSamples, mailRun: mailRun, mailPending: mailPending, mailDone: mailDone, integrated: integrated, exportXlsx: exportXlsx, codeInfo: codeInfo, codeUpdate: codeUpdate, roomCheck: roomCheck, smsAsk: smsAsk, smsAskDo: smsAskDo, nolCheck: nolCheck, nolUndo: nolUndo, chatRooms: chatRooms, chatRead: chatRead, chatSay: chatSay, chatDel: chatDel, myChat: myChat, myChatNew: myChatNew, hello: hello, installSms: installSms, smsLogList: smsLogList, blockOk: blockOk, occCheck: occCheck, weekReport: weekReport, ruleCheck: ruleCheck, rtCheck: rtCheck, resVer: resVer, noteTidy: noteTidy, priceHint: priceHint, replyTpl: replyTpl, brief: brief, briefSend: briefSend, admCard: admCard, admCardSave: admCardSave, admCardPhoto: admCardPhoto, admCardAdd: admCardAdd, notiRetry: notiRetry };
     if (!fns[req.fn]) throw new Error('알 수 없는 요청입니다: ' + req.fn);
     out = { result: fns[req.fn].apply(null, [req.pin].concat(req.args || [])) };
   } catch (err) {
@@ -2842,34 +2842,31 @@ function smsDo_(sh, r, kind, force, sent) {
   catch (e) { smsLogSet_(lid, '실패', String(e && e.message || e).slice(0, 100)); throw e; }
 }
 // ── 소유주 알림 문자: 정해 둔 객실에 예약이 들어오면 소유주 번호로 바로 보냄 (객실 G열 소유주 전화번호)
-var OWNER_SMS_ = [['써밋베이', '1913']];
+// 소유주에게 새 예약을 알릴 호실. **문자가 아니라 앱 안 대화방**에 올립니다 (2026-12-08 사용자 지시:
+// "소유주 알림은 앱내 메시지로만 나가야지. 내가 취소할 수도 있게 하고") — 잘못 올라가면 [지우기]로 되돌립니다.
+var OWNER_NOTI_ = [['써밋베이', '1913']];
 function ownerTel_(hotel, room) {
   var sh = SpreadsheetApp.getActive().getSheetByName('객실'); if (!sh || sh.getLastRow() < 2) return '';
   var v = sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().filter(function (x) { return String(x[1]) === hotel && String(x[2] == null ? '' : x[2]).trim() === String(room); })[0];
   return v ? String(v[6] || '').replace(/[^0-9]/g, '') : '';
 }
+// 소유주에게 새 예약을 알립니다 — **앱 안 대화방에만** 올립니다(문자 아님). 문자 설정과 무관하게 돕니다.
 function ownerSms_(rows) {
-  var c = smsCfg_(); if (!c.on || !smsReady_(c)) return;
-  var sh = SpreadsheetApp.getActive().getSheetByName('예약'), today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), sent = smsSentMap_();
+  var sh = SpreadsheetApp.getActive().getSheetByName('예약'), today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd');
+  var seen = {}; try { chatAll_().rows.forEach(function (x) { seen[String(x[0])] = 1; }); } catch (e) { }
   var DW = ['일', '월', '화', '수', '목', '금', '토'], dw = function (y) { var p = String(y).split('-'); return DW[new Date(+p[0], +p[1] - 1, +p[2]).getDay()]; };
   rows.forEach(function (r) {
     try {
       var v = sh.getRange(r, 1, 1, Math.min(sh.getMaxColumns(), 51)).getValues()[0], hotel = String(v[1] || ''), room = String(v[2] == null ? '' : v[2]).trim();
-      if (!OWNER_SMS_.some(function (x) { return x[0] === hotel && x[1] === room; })) return;
+      if (!OWNER_NOTI_.some(function (x) { return x[0] === hotel && x[1] === room; })) return;
       var ci = fmt_(v[6], false), co = fmt_(v[7], false);
       if (v[23] || !ci || ci < today) return;
-      var key = smsResKey_(v), no = resNoCol_(v);
-      var to = ownerTel_(hotel, room); if (!to || !telSendable_(to)) return;   // 소유주 번호가 휴대폰·안심번호가 아니면 건너뜀 (객실 G열을 고쳐야 함)
-      var kk = key + '|소유주알림', nk = no ? 'no:' + no + '|소유주알림' : '';
-      var dk = smsDupKey_(hotel, room, v[3], '소유주알림', to), ov = [null, null, null, null, to];   // 소유주 번호 기준으로 가늠
-      if (smsBlocked_(sent, kk, ov) || smsBlocked_(sent, nk, ov) || smsBlocked_(sent, dk, ov)) return;
+      var rm = '소유주|' + hotel + '|' + room, oid = 'auto:' + smsResKey_(v);
+      if (seen[oid]) return;                               // 같은 예약에 두 번 올리지 않음 (줄 ID로 가늠)
       var txt = '[' + hotel + ' ' + room + '호] 새 예약\n' + ci + '(' + dw(ci) + ') ~ ' + co + '(' + dw(co) + ') · ' + (Number(v[8]) || '') + '박 · ' + (Number(v[9]) || '') + '명 · ' + String(v[10] || '')
         + (String(v[3] || '').trim() ? '\n' + String(v[3]).trim() : '');
-      var lid = Utilities.getUuid().slice(0, 8), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
-      smsLogSheet_().appendRow([lid, stamp, key, hotel, room, String(v[3] || ''), '소유주알림', to, '대기', '', '', no]);
-      [kk, nk, dk].forEach(function (k) { if (k) { sent[k] = '대기'; sent['t:' + k] = to; } });
-      try { var sr = smsSendRaw_(to, txt, { col: 'log:' + lid }); if (!(sr && sr.queued)) smsLogSet_(lid, '발송', ''); }
-      catch (e) { smsLogSet_(lid, '실패', String(e && e.message || e).slice(0, 100)); }
+      chatAdd_(rm, '관리자', '자동 알림', txt, { id: oid, noSms: true });   // 문자로는 보내지 않습니다 — 앱 안에서만
+      seen[oid] = 1;
     } catch (e) { }
   });
 }
@@ -5295,15 +5292,35 @@ function chatAll_() {
   var sh = chatSheet_(), lr = sh.getLastRow();
   return { sh: sh, rows: lr > 1 ? sh.getRange(2, 1, lr - 1, 8).getValues() : [] };
 }
-function chatAdd_(room, who, name, text) {
+// opt.id — 줄 ID를 직접 정합니다(자동 알림이 같은 예약에 두 번 올라가지 않게 하는 열쇠로 씁니다).
+// opt.noSms — '새 메시지' 문자 알림을 보내지 않습니다(앱 안에서만 알리는 글).
+function chatAdd_(room, who, name, text, opt) {
+  opt = opt || {};
   text = String(text == null ? '' : text).trim();
   if (!text) throw new Error('보낼 내용을 쓰세요.');
   if (text.length > 2000) text = text.slice(0, 2000);
   var sh = chatSheet_();
-  sh.appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), room, who, String(name || ''), text,
+  sh.appendRow([String(opt.id || Utilities.getUuid().slice(0, 8)), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), room, who, String(name || ''), text,
     who === '관리자' ? 'Y' : '', who === '관리자' ? '' : 'Y']);
-  if (who === '관리자') { try { chatSms_(room); } catch (e) { } }   // 상대에게 '새 메시지' 문자 (설정이 켜져 있을 때, 1시간에 한 번)
+  if (who === '관리자' && !opt.noSms) { try { chatSms_(room); } catch (e) { } }   // 상대에게 '새 메시지' 문자 (설정이 켜져 있을 때, 1시간에 한 번)
   return { ok: true };
+}
+// 관리자·매니저가 올린 글 지우기 — 잘못 올렸을 때 되돌릴 수 있게. 문자는 되돌릴 수 없지만 앱 안 메시지는 됩니다.
+// 상대(소유주·청소담당자)가 쓴 글은 지우지 않습니다 — 남의 말을 지우는 것은 다른 일입니다.
+function chatDel(pin, id) {
+  checkPin_(pin); chatAdmOk_(); ensureSchema_();
+  var key = String(id || '').trim(); if (!key) throw new Error('지울 글을 고르세요.');
+  var a = chatAll_();
+  for (var i = 0; i < a.rows.length; i++) {
+    if (String(a.rows[i][0]) !== key) continue;
+    var room = String(a.rows[i][2]);
+    chatRoomOk_(room);                                   // 매니저는 맡은 호텔 방만
+    if (String(a.rows[i][3]) !== '관리자') throw new Error('상대가 쓴 글은 지울 수 없습니다.');
+    a.sh.deleteRow(i + 2);
+    try { codeLog_('', '', '', '대화 글 지움 · ' + chatName_(room) + ' · ' + String(a.rows[i][1]).slice(0, 16)); } catch (e) { }
+    return { ok: true, room: room };
+  }
+  throw new Error('그 글을 찾지 못했습니다 (이미 지워졌을 수 있습니다).');
 }
 function chatTo_(room) {   // 방 → 받는 번호·이름
   var p = String(room).split('|'), ss = SpreadsheetApp.getActive();
@@ -5892,7 +5909,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-08.8503e572';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-08.d4a90065';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
