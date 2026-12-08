@@ -578,7 +578,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-08c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-08d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -664,7 +664,10 @@ function call(fn){
   if(!LIVE) return Promise.reject(new Error('구글시트 연결 정보가 없습니다. 위쪽 [연결] 버튼을 누르세요.'));
   var p=GAS?new Promise(function(res,rej){var run=google.script.run.withSuccessHandler(res).withFailureHandler(rej);run[fn].apply(run,[PIN].concat(args))})
           :post(API,{fn:fn,pin:PIN,args:args});
-  p=p.then(function(d){if(d&&d.cw&&d.cw.length)cwToast(d.cw);return d});   // 예약 인원을 고치면 그날 청소배정도 함께 맞췄다고 알려 줍니다
+  p=p.then(function(d){if(d&&d.cw&&d.cw.length)cwToast(d.cw);
+    // 이어 묵는 예약이면 앞 예약을 '청소안함'으로 바꿨다고 알려 줍니다 (저장 경로가 여럿이라 call() 한 곳에서 받습니다)
+    if(d&&d.cont&&(d.cont.on||d.cont.off))toast((d.cont.on?'앞 예약을 청소안함으로 바꿨습니다':'앞 예약의 청소안함을 풀었습니다')+' — '+(d.cont.list||[]).join(' / '),9000);
+    return d});   // 예약 인원을 고치면 그날 청소배정도 함께 맞췄다고 알려 줍니다
   return p.catch(function(e){var t=errText(e);
     if(t.indexOf('PIN_WRONG')>=0&&(ROLE==='manager'||ROLE==='owner')){store('role','');store('mid','');store('mpw','');toast('로그인 정보가 바뀌었습니다. 다시 로그인하세요.');setTimeout(function(){softReload()},1500);throw e}
     // 관리자 미리보기(👁 화면)에서는 관리자 PIN이 이 탭에 없습니다. 거기서 관리 기능 호출이 하나 새면

@@ -3125,6 +3125,45 @@ function smsAskDo(pin, id, action, text) {   // action: 'send'(문구를 고쳐 
 // ── 연속예약(청소안함) 자동 문자 제외 ─────────────────────────────────────
 // 같은 손님이 이어서 묵는 경우: 이어 묵는 예약에는 '입실일 기준' 안내를,
 // 나가지 않는 앞 예약에는 '퇴실일 기준' 안내를 보내지 않습니다. (손으로 보내는 것은 그대로)
+// ── 같은 손님이 이어서 묵으면 **앞 예약을 '청소안함'으로** 표시합니다 ───────────────────
+// 화면 저장(noCleanItems)·붙여넣기 저장에는 전부터 있었는데 **알림·메일·달력 자동등록에는 없었습니다.**
+// 2026-12-08 써밋베이 1606호: 12/06~12/09 최서윤이 묵는 중에 12/09~12/11 예약이 **놀 알림으로**
+// 들어왔습니다. 앞 예약에 표시가 안 붙어 청소배정 12/09 목록에 1606호가 그대로 남았습니다.
+// (사용자는 「다시 불러오기 버튼」을 생각하셨지만, 자료 자체가 안 바뀐 것이라 다시 불러와도 그대로입니다.)
+// 저장 경로는 여럿이고 앞으로 더 생기므로 **모두가 지나는 saveRowsRun_ 한 곳**에 둡니다.
+var NOCLEAN_TAG_ = '연속예약/청소안함';
+function noCleanMemo_(m, on) {
+  var t = String(m == null ? '' : m).replace(/\s*연속예약\/청소안함\s*/g, ' ').trim();
+  return on ? (NOCLEAN_TAG_ + (t ? ' ' + t : '')) : t;
+}
+function contKey_(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }   // 화면 nmKey와 같은 기준
+function contMark_(savedRows) {
+  var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh ? sh.getLastRow() : 0; if (lr < 2) return 0;
+  var all = sh.getRange(2, 1, lr - 1, Math.min(sh.getMaxColumns(), 44)).getValues();
+  var same = function (a, b) { return a[1] === b[1] && String(a[2] == null ? '' : a[2]) === String(b[2] == null ? '' : b[2]) && contKey_(a[3]) === contKey_(b[3]); };
+  var set = function (i, on) {
+    sh.getRange(i + 2, 44).setValue(on ? 'Y' : '');
+    sh.getRange(i + 2, 23).setValue(noCleanMemo_(all[i][22], on));
+    all[i][43] = on ? 'Y' : ''; all[i][22] = noCleanMemo_(all[i][22], on);
+  };
+  var on = [], off = [];
+  (savedRows || []).forEach(function (r) {
+    var v = all[r - 2]; if (!v) return;
+    var ci = fmt_(v[6], false); if (!ci || !contKey_(v[3])) return;
+    all.forEach(function (q, i) {
+      if (i + 2 === r || q[23] || !same(q, v) || fmt_(q[7], false) !== ci) return;   // 앞 예약: 퇴실일 = 이 예약 입실일
+      var marked = String(q[43] || '').trim().toUpperCase() === 'Y';
+      if (!v[23]) { if (!marked) { set(i, true); on.push(v[1] + ' ' + String(v[2]) + '호 ' + fmt_(q[6], false) + '~' + ci + ' → ' + fmt_(v[7], false) + ' (' + (i + 2) + '행)'); } return; }
+      // 이어 묵기로 했던 예약이 **취소**되면 그날 청소가 다시 필요합니다 — 다른 이어지는 예약이 없을 때만 품니다
+      if (!marked) return;
+      var other = all.some(function (z, j) { return j + 2 !== r && !z[23] && same(z, q) && fmt_(z[6], false) === ci; });
+      if (!other) { set(i, false); off.push(v[1] + ' ' + String(v[2]) + '호 ' + fmt_(q[6], false) + '~' + ci + ' (' + (i + 2) + '행)'); }
+    });
+  });
+  if (on.length) { try { codeLog_('', '', '', '연속예약 → 앞 예약 청소안함 ' + on.length + '건 · ' + on.join(' / ')) } catch (e) { } }
+  if (off.length) { try { codeLog_('', '', '', '이어지는 예약 취소 → 앞 예약 청소안함 해제 ' + off.length + '건 · ' + off.join(' / ')) } catch (e) { } }
+  return { on: on.length, off: off.length, list: on.concat(off) };
+}
 function contPrev_(v, all) {   // 이 예약의 입실일에 끝나는 '청소안함' 예약이 같은 객실에 있나 (= 이어 묵는 중)
   var ci = fmt_(v[6], false), h = v[1], rm = String(v[2] == null ? '' : v[2]);
   if (!ci || !h) return false;
@@ -4236,7 +4275,10 @@ function saveRowsRun_(name, items) {
   } finally { lock.releaseLock(); }
   if (name === '예약') { var nw = savedRows.filter(function (r, k) { return !items[k].r && items[k].v && items[k].v[7]; }); if (nw.length) { smsAuto_(nw); try { ownerSms_(nw); } catch (e) { } } }   // 새 예약 → 예약확인 문자 · 소유주 알림 (문자 설정이 켜져 있을 때)
   if (name === '청소실적') { try { csFill_(sh); } catch (e) { } }   // 시트가 자라 새 줄에 수식이 없으면 끝까지 다시 채움
+  var cm = null;
+  if (name === '예약') { try { cm = contMark_(savedRows); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
   var out = getDataRun_([name])[name];
+  if (cm && (cm.on || cm.off)) out.cont = cm;
   if (name === '예약') { try { out.cw = cwPplSave_(out.rows, savedRows); } catch (e) { } }   // 인원을 고쳤으면 그날 청소배정도 바로 맞춤 (교체필요가 따라가게)
   out.saved = savedRows; out.file = SpreadsheetApp.getActive().getName();   // 어느 파일·몇 행에 저장했는지 (화면에 표시)
   return out;
@@ -5909,7 +5951,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-08.d4a90065';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-08.d3cd817b';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
