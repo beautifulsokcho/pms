@@ -2889,6 +2889,8 @@ function smsAuto_(rows) {   // 새 예약 저장 직후: 기준 '예약 즉시' 
           var lr2 = sh.getLastRow(); if (lr2 < 2) return;
           if (smsSameDayWhy_(v, sh.getRange(2, 1, lr2 - 1, 51).getValues()) !== '') return;   // 자동등록 여부·겹치는 예약까지
         }
+        var ndue = smsNowDue_(t, v);                     // 시각 칸이 있으면 그 시각까지 미룸 (smsDayScan_이 뒤에 보냄)
+        if (ndue && new Date() < ndue) return;
         try { smsDo_(sh, r, k, false, sent); } catch (e) { }
       });
     } catch (e) { }
@@ -2934,6 +2936,17 @@ function smsDueReg_(t, v) {   // 등록시각 기준 보낼 시각 = 등록시�
   var off = SMS_OFF_[t.base]; if (!off) return null;
   var s = smsRegStr_(v); if (!s) return null;
   return smsQuietPush_(new Date(new Date(s.slice(0, 10) + 'T' + s.slice(11) + ':00+09:00').getTime() + off * 60000));
+}
+// 기준 '예약 즉시' 문구의 보낼 시각. 「문자」 시트 **시각(G열)** 을 '그 시각 전에 등록된 건은 그 시각까지 미룸'으로 씁니다.
+// 사용자 뜻(2026-12-08): "당일 예약은 낮 12시 이전에 예약된 것은 12시에 발송하고 12시 이후에 예약된 것은 바로 발송".
+// 비밀번호가 12시에 정해지므로 그 전에 보내면 쓸모가 없고, 12시가 지난 뒤 들어온 예약은 손님이 곧 오므로 바로 보냅니다.
+// 시각 칸이 비어 있으면 예전처럼 **저장 즉시**입니다.
+function smsNowDue_(t, v) {
+  if (SMS_OFF_[t.base] !== 0) return null;              // '예약 즉시' 문구만
+  var reg = smsRegAt_(v); if (!reg) return null;         // 등록시각을 모르면 미루지 않는다
+  var hm = smsHm_(t.time); if (!hm) return reg;          // 시각 칸이 비면 즉시
+  var cut = new Date(Utilities.formatDate(reg, tz_(), 'yyyy-MM-dd') + 'T' + hm + ':00+09:00');
+  return smsQuietPush_(reg < cut ? cut : reg);
 }
 function smsSameDay_(v) {   // 예약한 날 바로 입실하는 예약인가 (등록시각이 없으면 예약일로 봄)
   var ci = fmt_(v[6], false); if (!ci) return false;
@@ -3000,6 +3013,34 @@ function smsAskScan_() {   // 조건에 맞고 때가 된 당일예약을 '문�
 // 전에는 이 기준을 「당일예약」 종류에서만 처리해서, 「예약확인」의 기준을 '10분후'로 바꾸면
 // smsAuto_('예약 즉시'만)도 smsTick(입실일·퇴실일만)도 집지 않아 **영영 안 나갔습니다.**
 // (실제로 11-20 저녁부터 예약확인 문자가 한 건도 나가지 않았습니다)
+// 저장할 때 미뤄 둔 '예약 즉시' 문구(당일예약)를 때가 되면 보냅니다. smsDelay_와 같은 꼴이지만
+// 기준이 '예약 즉시'(SMS_OFF_ = 0)라 그쪽 필터(`> 0`)에 걸리지 않아 따로 둡니다.
+function smsDayScan_() {
+  var c = smsCfg_(); if (!c.on || !smsReady_(c)) return 0;
+  var list = smsTemplates_().filter(function (t) { return SMS_OFF_[t.base] === 0 && smsHm_(t.time); });
+  if (!list.length) return 0;
+  var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh ? sh.getLastRow() : 0; if (lr < 2) return 0;
+  var rows = sh.getRange(2, 1, lr - 1, Math.min(sh.getMaxColumns(), 51)).getValues();
+  var sent = smsSentMap_(), now = new Date(), n = 0, today = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd');
+  rows.forEach(function (v, i) {
+    try {
+      var ci = fmt_(v[6], false);
+      if (v[23] || !ci || ci < today) return;
+      if (!String(v[4] || '').replace(/\D/g, '')) return;
+      if (!smsSameDay_(v)) return;                        // 싸게 먼저 걸러낸다 (아래 전체 훑기를 피하려고)
+      var key = smsResKey_(v);
+      smsKinds_(v).forEach(function (k) {
+        if (sent[key + '|' + k]) return;
+        var t = smsPick_(k, v, list); if (!t) return;
+        if (k === SMS_ASK_KIND_ && smsSameDayWhy_(v, rows) !== '') return;
+        var due = smsNowDue_(t, v); if (!due || now < due) return;
+        if (now - due > (t.late > 0 ? t.late * 60000 : 24 * 3600000)) return;   // 「늦으면 안 보냄(분)」
+        try { smsDo_(sh, i + 2, k, false, sent); n++; } catch (e) { }
+      });
+    } catch (e) { }
+  });
+  return n;
+}
 function smsDelay_() {
   var c = smsCfg_(); if (!c.on || !smsReady_(c)) return 0;
   var all = smsTemplates_(), list = all.filter(function (t) { return t.kind !== SMS_ASK_KIND_ && SMS_OFF_[t.base] > 0; });
@@ -3156,6 +3197,7 @@ function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시
     try { solBalSync_(30); } catch (e) { }  // 솔라피 잔액을 담아 둠 (화면 머리줄이 이 값을 읽는다 — 화면은 묻지 않는다)
     try { smsAskScan_(); } catch (e) { }   // 당일예약 '보낼까요?' 목록도 함께 훑음
     try { smsLateScan_(); } catch (e) { }  // 늦게 넣은 예약의 입실 안내도 '보낼까요?'로
+    try { smsDayScan_(); } catch (e) { }   // 12시까지 미뤄 둔 당일예약 ('예약 즉시' + 시각)
     try { smsDelay_(); } catch (e) { }     // '5분후~3시간후' 기준 문구 (예약확인 등)
     var list = smsTemplates_().filter(function (t) { return t.base === '입실일' || t.base === '퇴실일'; }); if (!list.length) return;   // 지연 문구는 위 smsDelay_에서 이미 처리
     var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh.getLastRow(); if (lr < 2) return;
@@ -5693,6 +5735,31 @@ function resNameEq_(a0, b0) {
   var A = String(a0 || '').trim(), B = String(b0 || '').trim();
   return like(a, b) || like(A, B) || like(a, B) || like(A, b);
 }
+// 호실 없이 들어온 알림이 '이미 자동등록된 그 예약'인지 — 호텔·입실·퇴실·플랫폼·상품명이 같고 이름이 맞을 때만.
+// **이름은 양쪽 다 있어야 합니다.** 가린 이름(김*민)은 resNameEq_가 맞춰 줍니다. 한쪽이 비었는데 합치면
+// 같은 상품·같은 날짜의 '다른 손님' 예약을 삼킬 수 있습니다. 예약번호가 양쪽 다 있고 다르면 다른 예약입니다.
+function notiSameAuto_(ctx, it) {
+  var nm = String(it.name || '').trim(); if (!nm) return null;
+  var ci = String(it.ci || ''), co = String(it.co || ''); if (!ci || !co) return null;
+  var prod = notiProd_(it.roomName); if (!prod) return null;
+  var ht = String(it.hotel0 || (notiPlace_(ctx, it.place, '') || {}).hotel || '');
+  var pl = it.plat === '놀호텔' ? '놀호텔' : it.plat === '떠나요' ? '떠나요' : '놀';
+  var no = resNoOk_(it.resNo) ? String(it.resNo).trim() : '';
+  return mailFind_(ctx, function (v) {
+    if (v[23]) return false;                                            // 취소된 줄은 되살리기(cx) 쪽이 맡는다
+    if (ht && String(v[1]) !== ht) return false;
+    if (mailYmd_(v[6]) !== ci || mailYmd_(v[7]) !== co) return false;
+    if (String(v[10] || '') !== pl) return false;
+    if (!/자동등록/.test(String(v[21] || ''))) return false;            // 손으로 넣은 줄은 건드리지 않는다
+    if (notiProd_(String(v[21] || '').split('/')[0]) !== prod) return false;
+    var vn = String(v[3] || '').trim(); if (!vn || !resNameEq_(vn, nm)) return false;
+    var vno = resNoCol_(v); if (no && vno && vno !== no) return false;   // 번호가 서로 다르면 다른 예약
+    return true;
+  });
+}
+function notiProd_(s) {   // 상품명 고르기 — 괄호 뒤·앞뒤 빈칸·띄어쓰기를 지워 '디럭스 스튜디오 코지 01'을 한 열쇠로
+  return String(s == null ? '' : s).replace(/\(.*$/, '').replace(/\s+/g, '').trim();
+}
 function notiReg_(ctx, it, at) {
   var no = resNoOk_(it.resNo) ? String(it.resNo).trim() : '', hasNo = function (v) { return !!no && (resNoCol_(v) === no || new RegExp('예약번호\\s*' + no + '(?!\\d)').test(String(v[21] || ''))); };   // 51열 예약번호 (옛 예약은 비고 글도 인정)
   // 가린 이름 맞추기. '*'은 아무 글자 한 자로 봅니다.
@@ -5724,6 +5791,13 @@ function notiReg_(ctx, it, at) {
         dup: { ci: lci, co: lco, name: String(live.v[3] || ''), plat: String(live.v[10] || ''), row: live.r, auto: /자동등록/.test(String(live.v[21] || '')) } };
     return { result: '이미 있음', hotel: live.v[1], room: live.v[2] };
   }
+  // 호실을 새로 배정하기 **전에**, 이 알림이 이미 자동등록된 그 예약인지 먼저 봅니다.
+  // 놀은 짧은 요약 알림이 먼저 오고(이름 가려짐·연락처 없음) 몇 분 뒤 긴 알림이 옵니다. 둘 다 상품명만 주므로
+  // 호실은 앱이 배정하는데, 긴 알림 차례에는 **방금 요약 알림으로 만든 그 줄 때문에** 그 방이 차 있다고 보고
+  // 같은 타입의 다른 방으로 배정했습니다. 그러면 아래 '같은 예약' 검사(호텔·호실·입실일)가 호실이 달라 빗나가
+  // 한 예약이 두 방에 두 줄로 들어갑니다. (2026-12-08 써밋베이 1810 김*민 + 1913 김규민 — 손님에게 1913호
+  //  비밀번호까지 나갔습니다.) 그래서 호실을 빼고 먼저 맞춰 보고, 맞으면 **그 줄의 호실을 그대로 씁니다.**
+  if (!it.room) { var sa = notiSameAuto_(ctx, it); if (sa) { it.room = String(sa.v[2]); it.hotel0 = String(sa.v[1]); } }
   if (!it.room && it.plat === '떠나요') { var pr = notiProdRoom_(ctx, it.roomName); if (pr) { it.room = pr.room; it.hotel0 = pr.hotel; } }   // 떠나요: 상품명으로 호실 찾기
   if (!it.room && it.roomName) {   // 놀: 상품명 안의 호실 번호 ('디럭스 스튜디오 코지 1810(…)'처럼 '호'가 없는 경우) — 실제로 있는 호실일 때만 씀
     var h0 = (notiPlace_(ctx, it.place, '') || {}).hotel || '';
@@ -5818,7 +5892,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-08.e9d4d63b';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-08.8503e572';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
