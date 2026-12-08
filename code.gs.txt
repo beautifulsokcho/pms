@@ -1852,7 +1852,7 @@ function resDupMerge_(allVals, items) {
       var v = allVals[i];
       if (String(v[23] || '').trim()) continue;                                 // 취소된 예약은 같은 예약으로 보지 않음 (되살리기는 notiReg_가 따로 함)
       if (String(v[1] || '') !== ht || String(v[2] == null ? '' : v[2]).trim() !== rm) continue;
-      var vno = String(v[50] || '').trim() || (String(v[21] || '').match(/예약번호\s*(\d{8,20})/) || ['', ''])[1];
+      var vno = resNoCol_(v) || (String(v[21] || '').match(/예약번호\s*(\d{8,20})/) || ['', ''])[1];
       var hit = (!!no && !!vno && no === vno)                                   // 놀·떠나요 예약번호가 같으면 같은 예약 (51열·옛 비고 글 모두 인정)
         || (!!cd && String(v[28] || '').trim() === cd)                           // 에어비앤비 예약코드가 같으면 같은 예약 (달력·메일이 각각 넣던 것)
         || (mailYmd_(v[6]) === ci && String(v[10] || '') === pl                  // 또는 같은 호텔·호실·입실일·플랫폼에
@@ -1985,7 +1985,7 @@ function dupRes_() {
     var row = i + 2, nm = String(x[3] || '').trim(), k = [ht, rm, ci, String(x[10] || '')].join('|');
     if (seen[k]) { if (!nm || !seen[k].name || resNameEq_(seen[k].name, nm)) out.push({ a: seen[k].row, b: row, hotel: ht, room: rm, ci: ci, name: nm || seen[k].name, why: '같은 호실·입실일·플랫폼' }); }
     else seen[k] = { row: row, name: nm };
-    var rn = String(x[50] || '').trim() || noOf_(x[21]);
+    var rn = resNoCol_(x) || noOf_(x[21]);
     if (rn) { if (no[rn]) out.push({ a: no[rn], b: row, hotel: ht, room: rm, ci: ci, name: nm, why: '같은 예약번호 ' + rn }); else no[rn] = row; }
   });
   out.forEach(function (x) { var k = x.a + '-' + x.b; if (!u[k]) { u[k] = 1; r2.push(x); } });   // 두 가지로 다 잡힌 짝은 한 번만
@@ -1993,6 +1993,12 @@ function dupRes_() {
 }
 // 비고에 적혀 있던 놀·놀호텔·떠나요 예약번호 꺼내기 / 지우기 (이제는 51열에 따로 둠)
 var NO_RE_ = /(?:놀호텔|놀|떠나요)\s*예약번호\s*(\d{6,})/;
+// 예약번호는 '숫자 여섯 자리 이상'만 믿습니다 (놀·떠나요 16자리 · 놀호텔 8자리).
+// 떠나요 빅딜 문자 예약에는 예약번호가 없는데 그 칸에 호실 번호(1504)를 적어 넣은 줄이 넷 있었고,
+// 그 값 때문에 서로 다른 예약이 '같은 예약'으로 묶여 ① 아침 브리핑이 「같은 예약이 두 줄」로 잘못
+// 알리고 ② 문자 중복 열쇠(no:예약번호|종류)까지 겹쳐 뒷 손님에게 안내가 안 나갈 수 있었습니다. (2026-12-08)
+function resNoOk_(s) { return /^\d{6,}$/.test(String(s == null ? '' : s).trim()); }
+function resNoCol_(v) { var s = String(v[50] == null ? '' : v[50]).trim(); return resNoOk_(s) ? s : ''; }
 function noOf_(s) { var m = String(s == null ? '' : s).match(NO_RE_); return m ? m[1] : ''; }
 function noStrip_(s) {   // 예약번호만 빼고 비고의 나머지(상품명·숙소번호·방문방법 등)는 그대로 — '/'로 나눠 빈 칸만 버림
   return String(s == null ? '' : s).replace(new RegExp(NO_RE_.source, 'g'), '').split('/')
@@ -2817,7 +2823,7 @@ function smsLogSetMany_(list) {   // 여러 건을 한꺼번에 — ID 칸을 �
 function smsDo_(sh, r, kind, force, sent) {
   var v = sh.getRange(r, 1, 1, Math.min(sh.getMaxColumns(), 51)).getValues()[0], key = smsResKey_(v);
   if (v[23]) return '';   // 취소된 예약
-  var S = sent || smsSentMap_(), no = String(v[50] == null ? '' : v[50]).trim();
+  var S = sent || smsSentMap_(), no = resNoCol_(v);
   var kk = key + '|' + kind, nk = no ? 'no:' + no + '|' + kind : '', dk = smsDupKey_(v[1], v[2], v[3], kind, v[4]);
   // 세 열쇠로 봅니다 — 예약키(그 줄) · 예약번호(줄이 바뀌거나 번호가 050→010으로 바뀌어도) · 내용(예약번호가 없는 플랫폼)
   if (!force && (smsBlocked_(S, kk, v) || smsBlocked_(S, nk, v) || smsBlocked_(S, dk, v))) return '';
@@ -2852,7 +2858,7 @@ function ownerSms_(rows) {
       if (!OWNER_SMS_.some(function (x) { return x[0] === hotel && x[1] === room; })) return;
       var ci = fmt_(v[6], false), co = fmt_(v[7], false);
       if (v[23] || !ci || ci < today) return;
-      var key = smsResKey_(v), no = String(v[50] == null ? '' : v[50]).trim();
+      var key = smsResKey_(v), no = resNoCol_(v);
       var to = ownerTel_(hotel, room); if (!to || !telSendable_(to)) return;   // 소유주 번호가 휴대폰·안심번호가 아니면 건너뜀 (객실 G열을 고쳐야 함)
       var kk = key + '|소유주알림', nk = no ? 'no:' + no + '|소유주알림' : '';
       var dk = smsDupKey_(hotel, room, v[3], '소유주알림', to), ov = [null, null, null, null, to];   // 소유주 번호 기준으로 가늠
@@ -3810,7 +3816,7 @@ function smsSend(pin, r, kind, preview) {   // 예약 화면 [문자]: 종류 �
   var sh = SpreadsheetApp.getActive().getSheetByName('예약'), v = sh.getRange(r, 1, 1, Math.min(sh.getMaxColumns(), 51)).getValues()[0];
   if (CTX_.role === 'manager') hotelOk_(v[1]);
   if (!kind) {   // 이 예약에 쓸 수 있는 종류 + 보낸 기록 (예약ID가 바뀌었어도 예약번호로 찾아 줍니다)
-    var key = smsResKey_(v), no = String(v[50] == null ? '' : v[50]).trim();
+    var key = smsResKey_(v), no = resNoCol_(v);
     var lg = SpreadsheetApp.getActive().getSheetByName('문자기록'), hist = [];
     if (lg && lg.getLastRow() > 1) lg.getRange(2, 1, lg.getLastRow() - 1, Math.min(lg.getMaxColumns(), 12)).getValues().forEach(function (x) {
       if (x[2] !== key && !(no && String(x[11] == null ? '' : x[11]).trim() === no)) return;
@@ -4802,7 +4808,7 @@ function mailNol_(subj, txt, when, ctx) {
   if (!no) return { kind: '놀호텔', result: '무시', note: '예약번호 없음' };
   // 예약번호는 51열에 들어갑니다. 전에는 비고 글만 봐서, 알림·엑셀로 먼저 들어온 예약을 못 찾고
   // 같은 예약을 '확인 필요'로 또 물었습니다 (1902호 안예나 12/10). 옛 예약은 비고 글도 인정합니다.
-  var row = mailFind_(ctx, function (v) { return String(v[50] || '').trim() === no || new RegExp('예약번호\\s*' + no + '(?!\\d)').test(String(v[21] || '')); });
+  var row = mailFind_(ctx, function (v) { return resNoCol_(v) === no || new RegExp('예약번호\\s*' + no + '(?!\\d)').test(String(v[21] || '')); });
   if (cancel) {
     if (!row) row = mailFind_(ctx, function (v) { return !v[23] && mailYmd_(v[6]) === ci && String(v[3]).replace(/\s/g, '') === name.replace(/\s/g, '') && /놀/.test(String(v[10])) && !/예약번호\s*\d/.test(String(v[21] || '')); });   // 예약번호가 다른 예약(다시 예약한 경우)은 건드리지 않음
     if (!row) return { kind: '놀호텔 취소', result: '해당 예약 없음', name: name, note: no + ' ' + ci };
@@ -4833,11 +4839,11 @@ function mailReady_(ctx, it) {
   return !!mailFind_(ctx, function (v) {
     if (v[23]) return false;   // 취소된 예약은 '들어가 있다'고 보지 않음
     for (var i = 0; i < nos.length; i++)
-      if (String(v[50] || '').trim() === nos[i] || new RegExp('예약번호\\s*' + nos[i] + '(?!\\d)').test(String(v[21] || ''))) return true;
+      if (resNoCol_(v) === nos[i] || new RegExp('예약번호\\s*' + nos[i] + '(?!\\d)').test(String(v[21] || ''))) return true;
     if (code && String(v[27] || '').toUpperCase() === code) return true;
     if (ci && nm && mailYmd_(v[6]) === ci && String(v[3] || '').replace(/\s/g, '') === nm) {
       // 이름·입실일이 같아도 예약번호가 서로 다르면 다른 예약(같은 손님이 두 방을 잡은 경우)으로 봅니다
-      var rn = String(v[50] || '').trim() || (String(v[21] || '').match(/예약번호\s*(\d{10,})/) || [])[1] || '';
+      var rn = resNoCol_(v) || (String(v[21] || '').match(/예약번호\s*(\d{10,})/) || [])[1] || '';
       if (!rn || !nos.length || nos.indexOf(rn) >= 0) return true;
     }
     return false;
@@ -4935,7 +4941,7 @@ function notiPending_(mailList) {   // 호실을 몰라 자동등록이 안 된 
       if (notiRoomOf_(ctx, it.roomName, hb)) return;
       if (mailFind_(ctx, function (v) { return !v[23] && mailYmd_(v[6]) === it.ci && (!hb || String(v[1]) === hb) && maskEq_(it.name, String(v[3] || '')); })) return;
     }
-    if (it.resNo && mailFind_(ctx, function (v) { return String(v[50] || '').trim() === it.resNo || new RegExp('예약번호\\s*' + it.resNo + '(?!\\d)').test(String(v[21] || '')); })) return;   // 그 사이에 손으로 넣었으면 빼고
+    if (resNoOk_(it.resNo) && mailFind_(ctx, function (v) { return resNoCol_(v) === it.resNo || new RegExp('예약번호\\s*' + it.resNo + '(?!\\d)').test(String(v[21] || '')); })) return;   // 그 사이에 손으로 넣었으면 빼고
     // 예약번호가 없거나(짧은 알림) 예약 줄에 안 적혀 있어도, 같은 호텔·입실일에 같은 이름이 이미 들어가 있으면 뺍니다.
     // 알림의 이름은 가려져 올 때가 많으므로(변*윤 ↔ 변정윤) maskEq_로 양쪽 다 견줍니다.
     // (2026-12-02: 519호 변정윤 예약이 배정까지 끝났는데도 '확인필요'가 계속 남던 자리)
@@ -4945,7 +4951,7 @@ function notiPending_(mailList) {   // 호실을 몰라 자동등록이 안 된 
       if (hbN && String(v[1]) !== hbN) return false;
       var rn = String(v[3] || '').replace(/\s/g, ''), mn = String(it.name || '').replace(/\s/g, '');
       if (!rn || !mn || !(rn === mn || maskEq_(mn, rn) || maskEq_(rn, mn))) return false;
-      var no = String(v[50] || '').trim() || (String(v[21] || '').match(/예약번호\s*(\d{10,})/) || [])[1] || '';
+      var no = resNoCol_(v) || (String(v[21] || '').match(/예약번호\s*(\d{10,})/) || [])[1] || '';
       return !(no && it.resNo && no !== it.resNo);   // 번호가 둘 다 있고 서로 다르면 다른 예약 (같은 손님 두 방)
     })) return;
     var pn = it.plat === '떠나요' ? '떠나요' : (notiPlace_(ctx, it.place, '').plat || '놀');
@@ -5688,7 +5694,7 @@ function resNameEq_(a0, b0) {
   return like(a, b) || like(A, B) || like(a, B) || like(A, b);
 }
 function notiReg_(ctx, it, at) {
-  var no = it.resNo, hasNo = function (v) { return !!no && (String(v[50] || '').trim() === no || new RegExp('예약번호\\s*' + no + '(?!\\d)').test(String(v[21] || ''))); };   // 51열 예약번호 (옛 예약은 비고 글도 인정)
+  var no = resNoOk_(it.resNo) ? String(it.resNo).trim() : '', hasNo = function (v) { return !!no && (resNoCol_(v) === no || new RegExp('예약번호\\s*' + no + '(?!\\d)').test(String(v[21] || ''))); };   // 51열 예약번호 (옛 예약은 비고 글도 인정)
   // 가린 이름 맞추기. '*'은 아무 글자 한 자로 봅니다.
   // 놀이 띄어쓰기까지 '*'로 덮는 경우가 있어('YOON JOUNG CHOI' → 'Y*************I'), 띄어쓰기를 지운 것만
   // 견주면 길이가 달라 못 맞췄습니다(13 vs 15). 그래서 띄어쓰기를 지운 것과 그대로인 것을 모두 견줍니다.
@@ -5812,7 +5818,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-07.631bba18';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-08.e9d4d63b';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 

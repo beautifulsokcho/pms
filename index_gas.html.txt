@@ -567,7 +567,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-07b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-08a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1198,7 +1198,8 @@ function autoMiss(v){var m=[],pl=String(v[R.plat]||'ABNB'),own=pl==='개인예�
   if(!String(v[R.name]||'').trim())m.push('이름 없음');else if(/\*/.test(String(v[R.name])))m.push('이름 가려짐');
   if(pl!=='ABNB'&&!own&&!String(v[R.tel]||'').trim())m.push('연락처 없음');   // 에어비앤비는 손님 연락처를 주지 않고, 개인예약은 본인·지인 사용
   if(!own&&v[R.own]!=='Y'&&!saleOff(v[R.hotel])&&(isBlank(v[R.sale])||Number(v[R.sale])===0))m.push('판매금액 없음');   // 개인예약은 매출 없음·청소만, 마리나베이는 판매금액을 알 수 없음
-  if(!own&&!resNosV(v).length&&!String(v[R.code]||'').trim())m.push('예약번호 없음');
+  // 떠나요 빅딜은 문자로만 오고 그 문자에 예약번호가 없습니다 — 영원히 뜨는 잔소리라 뺍니다
+  if(!own&&!resNosV(v).length&&!String(v[R.code]||'').trim()&&!(pl==='떠나요'&&/자동등록/.test(String(v[R.note]||''))))m.push('예약번호 없음');
   return m}
 // 에어비앤비 달력으로 들어왔는데 이름이 아직 없는 예약 — '확정 대기'로 봅니다.
 // 에어비앤비는 '예약 요청'(미확정) 동안에도 그 날짜를 달력에서 막으므로 요청 단계에서도 등록됩니다.
@@ -1533,7 +1534,7 @@ function resForm(row,inline,pre){
     F('Name','고객명',I('Name',v[R.name]))+
     F('Tel','연락처',I('Tel',v[R.tel],'inputmode="tel"'))+
     F('Booked','예약일',I('Booked',v[R.booked],'type="date"'))+
-    F('No','예약번호 (놀·놀호텔·떠나요)',I('No',resNoV(v),'inputmode="numeric" placeholder="플랫폼 예약번호"'))+
+    F('No','예약번호 (놀·놀호텔·떠나요)',I('No',resNoRaw(v)||resNo(v[R.note]),'inputmode="numeric" placeholder="플랫폼 예약번호"'))+
     '<div class="full calc" id="'+P+'Calc"></div>'+
     F('Memo','메모 (조기입실·늦은퇴실)',I('Memo',v[R.memo]),'full')+
     F('Note','비고',I('Note',v[R.note]),'full')+
@@ -1653,6 +1654,8 @@ function resForm(row,inline,pre){
     else if(!x[R.ci]||!x[R.co])err='입실일과 퇴실일을 입력하세요.';
     else if(x[R.co]<=x[R.ci])err='퇴실일은 입실일보다 뒤여야 합니다.';
     else if(isSubRoom(x[R.room])&&!x[R.subFor])err='대체객실은 입금을 대신 정산할 호실을 고르세요.';
+    // 호실 번호를 예약번호 칸에 적어 넣으면 서로 다른 예약이 '같은 예약'으로 묶입니다 (2026-12-08 1504호)
+    else if(x[R.no]&&!resNoOk(x[R.no]))err='예약번호는 숫자 여섯 자리 이상입니다 (놀·떠나요 16자리 · 놀호텔 8자리). 모르면 비워 두세요 — 떠나요 빅딜 문자 예약에는 예약번호가 없습니다.';
     if(err){g('Err').textContent=err;return}
     if(!x[R.id])x[R.id]=newId();
     if(row&&x[R.code]&&x[R.dLock]!=='Y'&&(String(row.v[R.ci])!==String(x[R.ci])||String(row.v[R.co])!==String(x[R.co]))){x[R.dLock]='Y';var dl=g('DLock');if(dl)dl.checked=true;toast('날짜를 직접 고쳤으므로 「달력 날짜 고정」을 켰습니다')}   // 달력이 되돌리지 않게
@@ -2270,8 +2273,13 @@ function roomLab(v){if(!lnoOn(v[R.hotel]))return String(v[R.room]);
 function resNo(s){var m=String(s||'').match(/(?:놀호텔|놀|떠나요)\s*예약번호\s*(\d{6,})/);return m?m[1]:''}
 function resNos(s){var a=[],re=/(?:놀호텔|놀|떠나요)\s*예약번호\s*(\d{6,})/g,m;while((m=re.exec(String(s||''))))a.push(m[1]);return a}
 function noStrip(s){return String(s==null?'':s).replace(/(?:놀호텔|놀|떠나요)\s*예약번호\s*\d{6,}/g,'').split('/').map(function(x){return x.replace(/\s{2,}/g,' ').trim()}).filter(function(x){return x&&x!=='·'}).join(' / ')}
-function resNoV(v){return String(v[R.no]==null?'':v[R.no]).trim()||resNo(v[R.note])}        // 예약번호: 51열 먼저, 옛 예약은 비고 글
-function resNosV(v){var a=resNos(v[R.note]),n=String(v[R.no]==null?'':v[R.no]).trim();if(n&&a.indexOf(n)<0)a.unshift(n);return a}
+// 예약번호는 '숫자 여섯 자리 이상'만 믿습니다 (놀·떠나요 16자리 · 놀호텔 8자리). 서버 resNoOk_ 와 같은 기준.
+// 떠나요 빅딜 문자 예약에는 예약번호가 없는데 그 칸에 호실 번호(1504)를 적어 넣은 줄이 있었고,
+// 그 값으로 서로 다른 예약이 '같은 예약'이 돼 브리핑이 「두 줄」로 잘못 알렸습니다. (2026-12-08)
+function resNoOk(s){return /^\d{6,}$/.test(String(s==null?'':s).trim())}
+function resNoRaw(v){return String(v[R.no]==null?'':v[R.no]).trim()}            // 칸에 적힌 그대로 (고칠 수 있게 보여줄 때)
+function resNoV(v){var n=resNoRaw(v);return resNoOk(n)?n:resNo(v[R.note])}        // 예약번호: 51열 먼저, 옛 예약은 비고 글
+function resNosV(v){var a=resNos(v[R.note]),n=resNoRaw(v);if(resNoOk(n)&&a.indexOf(n)<0)a.unshift(n);return a}
 function dupOf(x){   // 같은 예약: 예약코드 → 예약번호가 같으면 우선, 아니면 같은 호텔·호실·입실일 (단, 예약번호가 서로 다르면 다른 예약)
   if(x.code){var bc=rows('예약').find(function(r){return String(r.v[R.code]||'').toUpperCase()===x.code&&!r.v[R.cancel]});if(bc)return bc}
   var no=resNo(x.note);
