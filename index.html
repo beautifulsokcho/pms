@@ -578,7 +578,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-08b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-08c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -4077,6 +4077,23 @@ function fwdOwnerAsk(id,sel){   // 손님 문자를 그 호실 소유주 번호�
         toast('소유주 '+(r&&r.to||'')+' 번호로 '+((r&&r.queued)?'보낼 문자에 넣었습니다':'보냈습니다'));
         inboxOpen(sel)}).catch(function(e){b.disabled=false;b.textContent='보내기';$('#fwMsg').textContent=errText(e)})}
   }).catch(function(e){toast(errText(e))})}
+// 이 대화 번호로 묶인 손님의 예약 연락처가 지금 다른 번호인지 찾습니다.
+// 문자함은 **번호로 묶인 대화방**이라, 안심번호(050)로 자동발송이 나간 뒤 예약을 정상번호(010)로
+// 고쳐도 그 방 번호는 그대로입니다. 그 방에서 답장하면 닫혀 버린 안심번호로 나가 손님은 못 받고
+// 요금만 나갑니다. (2026-12-08 사용자 질문) → 보내기 전에 눈으로 보고 고르게 합니다.
+// 문자함 줄의 호텔·호실·고객명은 서버가 예약에서 적어 둔 값이라 그것으로 예약을 찾습니다.
+function ibxNewTel(sel,list){
+  try{
+    var cur=telDig(sel);if(!cur)return null;
+    var r=(list||[]).filter(function(x){return x.hotel&&x.room}).slice(-1)[0];if(!r)return null;
+    var nm=String(r.name||'').replace(/\s+/g,''),cand=(resByRoom()[r.hotel+'|'+String(r.room)]||[]);
+    if(nm)cand=cand.filter(function(c){return String(c.v[R.name]||'').replace(/\s+/g,'')===nm});
+    var v=(cand.slice(-1)[0]||{}).v;if(!v)return null;                 // 입실일 순이라 맨 뒤가 가장 최근
+    var nt=telDig(v[R.tel]);if(!nt||nt===cur)return null;
+    if(nt.replace(/^0/,'').length<7)return null;                       // 「뒤4자리 9008」 같은 자리표시는 번호가 아니다
+    return {tel:nt,res:v,hotel:r.hotel,room:String(r.room),name:String(v[R.name]||r.name||'')};
+  }catch(e){return null}
+}
 function inboxOpen(sel,cached){
   MODAL_BACK=sel?function(){inboxOpen(null,true);return true}:null;   // 묶음을 보는 중이면 뒤로가기는 목록으로
   if(!(cached&&IBX.data&&$('#ibx')))modal('<h3>문자함</h3><div id="ibx"><div class="empty">불러오는 중…</div></div><div class="actions"><button class="btn" type="button" id="ibxClose">닫기</button></div>');
@@ -4208,7 +4225,12 @@ function inboxDraw(d,sel){var box=$('#ibx');if(!box)return;var rows=d.rows||[],t
       return '<div class="ibx-m'+(out?' out':'')+(isNew?' new':'')+(r.kind==='알림'?' warnmsg':'')+'">'+(r.kind!=='받음'&&r.kind!=='보냄'&&r.kind!=='알림'?'📞 '+esc(r.kind):esc(r.text))+'<small>'+esc(r.at)+((out||r.kind==='알림')&&r.note?' · '+esc(r.note):'')
         +(fwOk?' <button type="button" class="linkbtn fwown'+(fwDone?' done':'')+'" data-fw="'+esc(r.id)+'">🏠 '+(fwDone?'소유주에게 전달함 · 다시 전달':'소유주에게 전달')+'</button>':'')
         +(rtOk?' <button type="button" class="linkbtn rtry'+(rtDone?' done':'')+'" data-rt="'+esc(r.id)+'">🔁 '+(rtDone?'한 번 더 시도':'다시 시도')+'</button>':'')+'</small></div>'}).join('')+'</div>'+
-    (sys?'':'<div class="f full"><label for="ibxTxt">답장 (발송 폰 번호로 나갑니다)</label><textarea id="ibxTxt" rows="3"></textarea></div><div class="actions" style="justify-content:flex-start"><button class="btn pri" type="button" id="ibxSend">보내기</button><button class="btn" type="button" id="ibxTpl">문구 넣기</button>'+(/Android/i.test(navigator.userAgent)?'<a class="btn" target="_top" href="roomalarm://poll">발송 폰에서 지금 보내기</a>':'')+'</div><p class="note" id="ibxMsg"></p>');
+    (sys?'':(function(){var nw=ibxNewTel(sel,t.list);
+      return '<div class="f full"><label for="ibxTxt">답장 — <b>'+esc(telFmt(nw?nw.tel:sel))+'</b>'+(nw?' (예약의 새 번호)':'')+'로 나갑니다</label><textarea id="ibxTxt" rows="3"></textarea></div>'+
+      (nw?'<p class="note warnmsg" id="ibxAlt">이 손님('+esc(nw.hotel+' '+nw.room+'호 '+nw.name)+') 연락처가 <b>'+esc(telFmt(nw.tel))+'</b>로 바뀌었습니다. 이 대화는 옛 번호 <b>'+esc(telFmt(sel))+'</b>로 묶여 있습니다 — 안심번호가 닫혔으면 그 번호로 보내도 손님은 받지 못합니다.</p>':'')+
+      '<div class="actions" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn pri" type="button" id="ibxSend" data-to="'+esc(nw?nw.tel:sel)+'">'+(nw?esc(telFmt(nw.tel))+'로 보내기':'보내기')+'</button>'+
+      (nw?'<button class="btn" type="button" id="ibxSend2" data-to="'+esc(sel)+'">옛 번호 '+esc(telFmt(sel))+'로 보내기</button>':'')+
+      '<button class="btn" type="button" id="ibxTpl">문구 넣기</button>'+(/Android/i.test(navigator.userAgent)?'<a class="btn" target="_top" href="roomalarm://poll">발송 폰에서 지금 보내기</a>':'')+'</div><p class="note" id="ibxMsg"></p>'})());
   var mm=$('#ibxMsgs');mm.scrollTop=IBX.sort==='asc'?mm.scrollHeight:0;   // 오래된순이면 맨 아래(최근), 최신순이면 맨 위
   ibxSortBind(sel);
   $('#ibxBack').onclick=function(){inboxOpen(null,true)};
@@ -4229,9 +4251,10 @@ function inboxDraw(d,sel){var box=$('#ibx');if(!box)return;var rows=d.rows||[],t
         '<div class="ctabs" id="ibxTplPick">'+L.map(function(x,i){return '<button class="btn" type="button" data-t="'+i+'">'+esc(x.kind)+'</button>'}).join('')+'</div>';
       $('#ibxTplPick').querySelectorAll('[data-t]').forEach(function(bt){bt.onclick=function(){$('#ibxTxt').value=L[+bt.dataset.t].text;toast('문구를 넣었습니다. 고쳐서 보내세요')}})})
       .catch(function(e){$('#ibxMsg').innerHTML='<span class="err">'+esc(errText(e))+'</span>'}).then(function(){b.disabled=false;b.textContent='문구 넣기'})};
-  $('#ibxSend').onclick=function(){var b=this,tx=$('#ibxTxt').value.trim();if(!tx){toast('내용을 쓰세요');return}b.disabled=true;
-    call('smsReply',sel,tx).then(function(){$('#ibxTxt').value='';$('#ibxMsg').textContent='보낼 문자에 넣었습니다. 손님 문자가 온 뒤 15분 동안은 1분 안에, 그 밖에는 다음 확인 때(최대 15분) 발송 폰이 보냅니다.';b.disabled=false})
-      .catch(function(e){b.disabled=false;$('#ibxMsg').innerHTML='<span class="err">'+esc(errText(e))+'</span>'})};
+  ['#ibxSend','#ibxSend2'].forEach(function(id){var sb=$(id);if(!sb)return;
+    sb.onclick=function(){var b=this,to=b.dataset.to||sel,tx=$('#ibxTxt').value.trim();if(!tx){toast('내용을 쓰세요');return}b.disabled=true;
+      call('smsReply',to,tx).then(function(){$('#ibxTxt').value='';$('#ibxMsg').textContent=telFmt(to)+'로 보낼 문자에 넣었습니다. 손님 문자가 온 뒤 15분 동안은 1분 안에, 그 밖에는 다음 확인 때(최대 15분) 발송 폰이 보냅니다.';b.disabled=false})
+        .catch(function(e){b.disabled=false;$('#ibxMsg').innerHTML='<span class="err">'+esc(errText(e))+'</span>'})}});
   IBX.unread=-1;inboxCount();
 }
 
