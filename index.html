@@ -578,7 +578,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-08d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-08e';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -658,8 +658,14 @@ function inPreview(){try{return !!(TABMODE&&sessionStorage.getItem('viewRole'))}
 function cwToast(cw){
   var m=cw.map(function(x){return x.hotel+' '+x.room+'호 '+md(x.day).replace(/\(.\)/,'')+' '+(x.was===''?'(빈칸)':x.was+'명')+' → '+x.now+'명'+(x.flip?(x.bed==='교체필요'?' · 교체필요로 바뀜':' · 교체필요 해제'):(x.bed?' · 교체필요':''))});
   toast('청소배정 인원도 함께 맞췄습니다 — '+m.join(' / '),cw.some(function(x){return x.flip})?9000:5000)}
-function call(fn){
-  var args=Array.prototype.slice.call(arguments,1);
+// 구글시트는 한 번에 한 작업만 받습니다(자물쇠). 통합정산서·달력 가져오기가 돌고 있으면 저장이 기다리다 막혔는데,
+// 전에는 그걸 그대로 오류로 띄워 대표님이 다시 눌러야 했습니다. 이제 알려 주고 **스스로 몇 초 뒤 다시** 보냅니다.
+// 자물쇠로 막힌 것인지만 또렷이 가립니다 — 자물쇠를 못 잡았으면 **아무것도 쓰이지 않은** 상태라
+// 다시 보내도 두 번 저장될 일이 없습니다. 다른 오류를 잘못 다시 보내면 그게 위험하므로 좁게 봅니다.
+var LOCK_TRY=3,LOCK_WAIT=6000;
+function isLockErr(t){return !/PIN_LOCK/.test(t)&&/lock timeout|잠금 시간|holding the lock|LOCK_BUSY|기다리다 멈췄/i.test(t)}
+function call(fn){return callN(0,fn,Array.prototype.slice.call(arguments,1))}
+function callN(tryN,fn,args){
   if(DEMO) return Demo[fn].apply(null,args);
   if(!LIVE) return Promise.reject(new Error('구글시트 연결 정보가 없습니다. 위쪽 [연결] 버튼을 누르세요.'));
   var p=GAS?new Promise(function(res,rej){var run=google.script.run.withSuccessHandler(res).withFailureHandler(rej);run[fn].apply(run,[PIN].concat(args))})
@@ -674,11 +680,14 @@ function call(fn){
     // 전에는 로그인 창이 뜨고, 누를수록 PIN 틀린 횟수가 쌓여 10분 잠금까지 갔습니다 → 알려만 주고 멈춥니다.
     if(t.indexOf('PIN_WRONG')>=0&&inPreview()){try{console.warn('미리보기에서 막은 관리자 기능: '+fn)}catch(e2){}
       toast('관리자 미리보기에서는 「'+fn+'」을(를) 쓸 수 없습니다 — 미리보기는 보기만 됩니다. 띠의 [관리자 화면으로]를 눌러 돌아가세요.');throw e}
-    if(t.indexOf('PIN_WRONG')>=0)return askPin(true).then(function(){return call.apply(null,[fn].concat(args))});
+    if(t.indexOf('PIN_WRONG')>=0)return askPin(true).then(function(){return callN(tryN,fn,args)});
     if(t.indexOf('PIN_LOCK')>=0)throw new Error('PIN을 여러 번 틀려 10분간 잠겼습니다. 잠시 후 다시 시도하세요.');
     if(t.indexOf('PIN_UNSET')>=0)throw new Error('Apps Script의 스크립트 속성에 APP_PIN을 먼저 설정하세요.');
     if(e instanceof TypeError)throw new Error('인터넷 연결을 확인하세요.');
-    if(/lock|잠금/i.test(t))throw new Error('다른 작업(달력 자동 가져오기 등)이 구글시트를 쓰고 있어 기다리다 멈췄습니다. 잠시 후 다시 눌러 주세요. ['+t+']');
+    if(isLockErr(t)&&tryN<LOCK_TRY){   // 자물쇠로 막혔으면 알려 주고 스스로 다시 — 대표님이 다시 누르지 않아도 되게
+      toast('다른 작업이 구글시트를 쓰고 있습니다 — '+Math.round(LOCK_WAIT/1000)+'초 뒤 스스로 다시 보냅니다 ('+(tryN+1)+'/'+LOCK_TRY+')',LOCK_WAIT);
+      return new Promise(function(ok){setTimeout(ok,LOCK_WAIT)}).then(function(){return callN(tryN+1,fn,args)})}
+    if(isLockErr(t))throw new Error('다른 작업(통합정산서·달력 자동 가져오기 등)이 구글시트를 쓰고 있어 '+LOCK_TRY+'번 다시 보냈지만 들어가지 못했습니다. 잠시 후 다시 눌러 주세요. ['+t+']');
     if(/maximum execution time|최대 실행 시간|too many times|너무 많/i.test(t))throw new Error('구글시트 처리 시간이 초과됐습니다. 잠시 후 다시 눌러 주세요. ['+t+']');
     throw e});
 }
@@ -2622,7 +2631,7 @@ $('#pasteOut').addEventListener('click',function(e){
     cxAllAsk(cl).then(function(ok){if(!ok)return;cb.disabled=true;var t=ymd(new Date());
       var its=cl.map(function(x){var r=dupOf(x),dt=x.cxDate||t;
         return {r:r.r,v:{24:dt,22:(r.v[R.note]?r.v[R.note]+' / ':'')+'취소 '+dt+(x.cxWhy?' ('+String(x.cxWhy).replace(/^취소\s*\(?/,'').replace(/\)$/,'')+')':'')}}});
-      call('saveRows','예약',its).then(function(d){S['예약']=d;PASTE=PASTE.filter(function(x){return cl.indexOf(x)<0});
+      saveChunks(its,cb).then(function(d){S['예약']=d;PASTE=PASTE.filter(function(x){return cl.indexOf(x)<0});
         if(!PASTE.length)$('#pasteIn').value='';renderPaste();renderRecent();renderRes();if($('#cList').innerHTML)renderClean();
         toast('예약 '+its.length+'건을 취소했습니다')})
         .catch(function(err){cb.disabled=false;toast('취소하지 못했습니다: '+(err&&err.message||err))})});
@@ -2638,6 +2647,28 @@ $('#pasteOut').addEventListener('click',function(e){
     else pUpdGo(mode,btn,upd,go,items);
     return}
 });
+// 한꺼번에 많이 보내면 구글시트 쪽이 시간초과에 걸립니다 — 저장은 한 건마다 할 일(입·퇴실일 확인,
+// 연속예약 표시, 주소록 등)이 붙어서 건수에 비례해 느려지고, 그 시간을 전부 자물쇠를 쥔 채 보내기 때문입니다.
+// 그래서 SAVE_CHUNK건씩 나눠 차례로 보냅니다. 어디까지 됐는지 버튼에 보이고, 중간에 끊겨도 **앞 묶음은 이미
+// 저장돼 있습니다** — 그래서 '몇 건까지 저장했다'를 분명히 알려 줍니다 (새로고침하면 남은 것만 다시 하면 됩니다).
+var SAVE_CHUNK=20;
+function saveChunks(items,btn){
+  if(!items.length)return Promise.resolve(S['예약']);
+  if(items.length<=SAVE_CHUNK)return call('saveRows','예약',items);
+  var parts=[];for(var i=0;i<items.length;i+=SAVE_CHUNK)parts.push(items.slice(i,i+SAVE_CHUNK));
+  var lab=btn?btn.textContent:'',last=null,at=0;
+  var step=function(){
+    if(!parts.length){if(btn)btn.textContent=lab;return last}
+    var p=parts.shift(),from=at;at+=p.length;
+    if(btn)btn.textContent=at+'/'+items.length+'건 저장 중…';
+    return call('saveRows','예약',p).then(function(d){
+      if(last&&last.saved&&d&&d.saved)d.saved=last.saved.concat(d.saved);   // 몇 행에 저장했는지는 묶음을 합쳐서 보여 줍니다
+      last=d;return step()},function(e){
+      if(btn)btn.textContent=lab;
+      throw new Error(from?from+'건까지 저장했습니다 — 새로고침한 뒤 남은 '+(items.length-from)+'건만 다시 해 주세요. ('+errText(e)+')':errText(e))});
+  };
+  return Promise.resolve().then(step);
+}
 function pUpdGo(mode,btn,upd,go,items){
     var pvx=[];
     items=items.concat(go.map(function(x){var v=toResRow(x),vals={},cx=cxOf(x);v[R.id]=cx?cx.v[R.id]:newId();contPrevRows(v).forEach(function(r){if(pvx.indexOf(r)<0)pvx.push(r)});
@@ -2647,7 +2678,7 @@ function pUpdGo(mode,btn,upd,go,items){
       return {r:cx?cx.r:null,v:vals}}));
     items=items.concat(noCleanItems(pvx));   // 이미 저장된 앞 예약이 같은 손님 연속예약이면 청소안함
     var done=upd.concat(go);
-    call('saveRows','예약',items).then(function(d){S['예약']=d;PASTE=PASTE.filter(function(x){return done.indexOf(x)<0});
+    saveChunks(items,btn).then(function(d){S['예약']=d;PASTE=PASTE.filter(function(x){return done.indexOf(x)<0});
       if(!PASTE.length)$('#pasteIn').value='';if(go.length)store('hotel',go[0].hotel);renderPaste();renderRecent();renderRes();
       var msg=[go.length?'새 예약 '+go.length+'건 저장':'',upd.length?'기존 예약 '+upd.length+'건 반영':''].filter(Boolean).join(' · ');
       if(go.length)savedToast(msg,d,go[0]);else toast(msg)})

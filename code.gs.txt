@@ -2390,6 +2390,48 @@ function ctSave_(sh, row, tel) {
   c.setValue(mark + ' ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm') + ' · ' + tel + (res ? ' · ' + res : ''));
   return mark;
 }
+// ── 주소록 넣기는 저장과 떼어 놓습니다 ───────────────────────────────────────
+// 주소록 한 건을 넣으려면 구글 연락처 서버를 1~3번 다녀옵니다(찾기·만들기·그룹에 넣기). 한 번에 0.5~1.5초인데
+// 전에는 그것을 **저장 안에서, 자물쇠를 쥔 채, 한 줄씩 차례로** 했습니다. 그래서 「한꺼번에 반영」 50건이면
+// 주소록만 1~3분이 걸려 저장이 시간초과에 걸리고, 그 사이 다른 저장·통합정산서·달력이 전부 기다렸습니다.
+// 이제 한두 건은 자물쇠 밖에서 바로 넣고(평소 저장은 그대로 즉시 들어감), 여러 건이면 목록에만 적어 두었다가
+// 메일 확인(5분마다)·코드 확인(1시간마다) 때 조금씩 꺼내 넣습니다.
+var CT_Q_KEY_ = 'CT_QUEUE';   // 넣을 목록 (스크립트 속성)
+var CT_NOW_N_ = 2;            // 이 개수까지는 저장할 때 바로 넣음
+var CT_TICK_N_ = 8;           // 한 번 돌 때 꺼내 넣는 개수
+var CT_Q_MAX_ = 400;          // 목록이 끝없이 자라지 않게
+function ctQAdd_(list) {
+  if (!list || !list.length) return 0;
+  try {
+    var p = PropertiesService.getScriptProperties(), q = [];
+    try { q = JSON.parse(p.getProperty(CT_Q_KEY_) || '[]') || []; } catch (e) { q = []; }
+    var have = {}; q.forEach(function (x) { have[x.row + '|' + x.tel] = 1; });
+    list.forEach(function (x) { var k = x.row + '|' + x.tel; if (have[k]) return; have[k] = 1; q.push({ row: x.row, tel: x.tel }); });
+    if (q.length > CT_Q_MAX_) q = q.slice(q.length - CT_Q_MAX_);
+    p.setProperty(CT_Q_KEY_, JSON.stringify(q));
+    try { codeLog_('자동', '', '', '주소록 넣을 목록에 ' + list.length + '건 올림 (대기 ' + q.length + '건) — 저장을 늦추지 않게 뒤에서 넣습니다'); } catch (e) { }
+    return q.length;
+  } catch (e) { return 0; }
+}
+function ctQLen_() {
+  try { return (JSON.parse(PropertiesService.getScriptProperties().getProperty(CT_Q_KEY_) || '[]') || []).length; } catch (e) { return 0; }
+}
+function ctTick_() {   // 자물쇠를 잡지 않습니다 — 예약 54열(주소록 기록)은 다른 작업이 쓰지 않는 칸입니다
+  if (!ctOn_()) return 0;
+  var p = PropertiesService.getScriptProperties();
+  var run = +(p.getProperty('CT_RUN') || 0); if (Date.now() - run < 4 * 60000) return 0;   // 둘이 겹쳐 돌아 같은 사람을 두 번 넣지 않게
+  var q = []; try { q = JSON.parse(p.getProperty(CT_Q_KEY_) || '[]') || []; } catch (e) { q = []; }
+  if (!q.length) return 0;
+  p.setProperty('CT_RUN', String(Date.now()));
+  try {
+    var sh = SpreadsheetApp.getActive().getSheetByName('예약'); if (!sh) return 0;
+    var take = q.slice(0, CT_TICK_N_), rest = q.slice(CT_TICK_N_), n = 0;
+    take.forEach(function (x) { try { if (ctSave_(sh, x.row, x.tel)) n++; } catch (e) { } });
+    p.setProperty(CT_Q_KEY_, JSON.stringify(rest));
+    try { codeLog_('자동', '', '', '주소록 ' + n + '건 넣음 (남은 ' + rest.length + '건)'); } catch (e) { }
+    return n;
+  } finally { p.deleteProperty('CT_RUN'); }
+}
 function ctSetup() {   // Apps Script 편집기에서 한 번 실행: 주소록 권한 허용 + 호텔별 그룹 만들기
   var ht = SpreadsheetApp.getActive().getSheetByName('호텔'), out = [];
   ht.getRange(2, 2, Math.max(ht.getLastRow() - 1, 1), 1).getValues().forEach(function (x) {
@@ -4252,27 +4294,38 @@ function saveRowsRun_(name, items) {
       }
     });
     SpreadsheetApp.flush();
-    ctQ.forEach(function (q) { try { ctSave_(sh, q.row, q.tel); } catch (e) { } });   // 주소록은 실패해도 저장을 막지 않음
+    // 주소록은 자물쇠를 풀고 나서 넣습니다 (아래 ctQ 처리) — 구글 연락처 서버를 다녀오는 동안 다른 저장을 막지 않게
     if (name === '달력연결') sortCal_(sh);
     if (name === '예약') resStamp_();
     if (name === '예약') {   // 예약은 입실일·퇴실일이 실제로 들어갔는지 확인 → 비면 한 번 더 쓰고, 그래도 비면 오류. 저장기록 시트에 남김
       var logs = [], stampL = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), bad = [];
-      savedRows.forEach(function (r, k) {
-        var it = items[k]; if (it.v[7] === undefined && it.v[8] === undefined) return;
-        var gh = sh.getRange(r, 6, 1, 3).getValues()[0], retry = '';
-        var want = [it.v[6], it.v[7], it.v[8]];
-        if (it.v[7] && (gh[1] === '' || gh[2] === '')) {
-          sh.getRange(r, 6, 1, 3).setValues([want.map(function (x, j) { return x === undefined ? gh[j] : parseDate_(x); })]);
-          SpreadsheetApp.flush(); gh = sh.getRange(r, 6, 1, 3).getValues()[0]; retry = '다시 씀';
-          if (gh[1] === '' || gh[2] === '') bad.push(r);
-        }
-        var cur = sh.getRange(r, 1, 1, 4).getValues()[0];
-        logs.push([stampL, r, it.r ? '수정' : '새 예약', cur[1], String(cur[2]), cur[3], String(it.v[7] || ''), String(it.v[8] || ''), fmt_(gh[1]), fmt_(gh[2]), retry]);
-      });
+      // 확인할 줄을 **한 번에** 읽습니다. 전에는 줄마다 두 번(6~8열·1~4열) 따로 읽어, 50건을 한꺼번에
+      // 반영하면 이것만으로 시트를 100번 왕복했고 그 시간을 전부 자물쇠를 쥔 채 보냈습니다.
+      var chk = savedRows.filter(function (r, k) { var it = items[k]; return it.v[7] !== undefined || it.v[8] !== undefined; });
+      if (chk.length) {
+        var lo2 = Math.min.apply(null, chk), hi2 = Math.max.apply(null, chk);
+        var blk = sh.getRange(lo2, 1, hi2 - lo2 + 1, 8).getValues();
+        savedRows.forEach(function (r, k) {
+          var it = items[k]; if (it.v[7] === undefined && it.v[8] === undefined) return;
+          var cur = blk[r - lo2] || [], gh = [cur[5], cur[6], cur[7]], retry = '';
+          var want = [it.v[6], it.v[7], it.v[8]];
+          if (it.v[7] && (gh[1] === '' || gh[2] === '')) {   // 드물게 날짜가 안 들어간 줄만 한 번 더 — 여기서만 줄 단위로 읽고 씁니다
+            sh.getRange(r, 6, 1, 3).setValues([want.map(function (x, j) { return x === undefined ? gh[j] : parseDate_(x); })]);
+            SpreadsheetApp.flush(); gh = sh.getRange(r, 6, 1, 3).getValues()[0]; retry = '다시 씀';
+            if (gh[1] === '' || gh[2] === '') bad.push(r);
+          }
+          logs.push([stampL, r, it.r ? '수정' : '새 예약', cur[1], String(cur[2]), cur[3], String(it.v[7] || ''), String(it.v[8] || ''), fmt_(gh[1]), fmt_(gh[2]), retry]);
+        });
+      }
       if (logs.length) saveLog_(logs);
       if (bad.length) throw new Error('예약 시트 ' + bad.join(', ') + '행에 입실일·퇴실일이 저장되지 않았습니다. 저장기록 시트를 확인해 주세요.');
     }
   } finally { lock.releaseLock(); }
+  // 주소록(구글 연락처): 한두 건이면 바로 넣고, 여러 건이면 목록에 적어 두고 뒤에서 조금씩 (ctTick_)
+  if (name === '예약' && ctQ.length) {
+    if (ctQ.length <= CT_NOW_N_) ctQ.forEach(function (q) { try { ctSave_(sh, q.row, q.tel); } catch (e) { } });   // 실패해도 저장을 막지 않음
+    else try { ctQAdd_(ctQ); } catch (e) { }
+  }
   if (name === '예약') { var nw = savedRows.filter(function (r, k) { return !items[k].r && items[k].v && items[k].v[7]; }); if (nw.length) { smsAuto_(nw); try { ownerSms_(nw); } catch (e) { } } }   // 새 예약 → 예약확인 문자 · 소유주 알림 (문자 설정이 켜져 있을 때)
   if (name === '청소실적') { try { csFill_(sh); } catch (e) { } }   // 시트가 자라 새 줄에 수식이 없으면 끝까지 다시 채움
   var cm = null;
@@ -4478,6 +4531,7 @@ function syncAirbnb_(back) {
     status[j.i] = [stamp, msg];
   });
   var lock = LockService.getScriptLock(); lock.waitLock(60000);
+  var out = null;
   try {
     if (nl) cal.getRange(2, 6, nl, 2).setValues(status);
 
@@ -4553,7 +4607,6 @@ function syncAirbnb_(back) {
       } catch (e52) { warn = (warn ? warn + ' / ' : '') + '방막기 못 씀: ' + (e52 && e52.message || e52); }
       added = fresh.length;
       applyOwnRooms_(rv);   // 본인계정 전용 객실: 판매·입금 0
-      try { syncInbox_(fresh); } catch (e) { }   // 문자함에 '달력 자동등록' 알림 (실패해도 저장은 그대로)
     }
     // ── '달력에서 사라짐' 판정 ────────────────────────────────────────────
     // 달력이 **예약 0건**을 돌려주면 "전부 사라졌다"보다 **주소가 잘못됐을 가능성**이 훨씬 큽니다.
@@ -4571,13 +4624,25 @@ function syncAirbnb_(back) {
       }
       flagged++;
     }
-    try { if (zero.length || dupUrl.length) syncWarn_(zero, dupUrl, stamp); } catch (e) { }
-    try { if (goneNew.length) goneWarn_(goneNew); } catch (e) { }   // 사라진 예약은 **바로** 알립니다 (전에는 그 줄에만 적어 아무도 못 봤습니다)
     SpreadsheetApp.flush();
-    var fixed = 0; try { fixed = syncFix_(); } catch (e) { }   // 등록시각·방막기가 빠진 달력 예약을 스스로 고침
-    try { lnoFill_(false); } catch (e) { }   // 객실 리스팅번호(37열)에 빈 칸이 있으면 예약 비고에서 읽어 채움
-    return { added: added, updated: updated, linked: linked, flagged: flagged, rooms: Object.keys(byRoom).length, errors: errors, stamp: stamp, fixed: fixed, warn: warn };
+    out = { added: added, updated: updated, linked: linked, flagged: flagged, rooms: Object.keys(byRoom).length, errors: errors, stamp: stamp, fixed: 0, warn: warn };
   } finally { lock.releaseLock(); }
+  // ── 아래는 자물쇠를 풀고 나서 합니다 ──────────────────────────────────────────
+  // 알림(문자함에 한 줄 덧붙이기)은 예약 시트를 건드리지 않고, 보충 작업(syncFix_·lnoFill_)은 빈 칸만
+  // 채우는 일입니다. 전에는 이것까지 자물쇠 안에서 해서, 달력을 가져오는 동안 저장이 그만큼 더 기다렸습니다.
+  // 보충 작업은 한 열을 통째로 읽어 다시 쓰므로 **자기 몫만 짧게** 다시 잠급니다 (lockRun_).
+  try { if (fresh && fresh.length) syncInbox_(fresh); } catch (e) { }   // 문자함에 '달력 자동등록' 알림 (실패해도 저장은 그대로)
+  try { if (zero.length || dupUrl.length) syncWarn_(zero, dupUrl, stamp); } catch (e) { }
+  try { if (goneNew.length) goneWarn_(goneNew); } catch (e) { }   // 사라진 예약은 **바로** 알립니다 (전에는 그 줄에만 적어 아무도 못 봤습니다)
+  try { out.fixed = lockRun_(30000, syncFix_) || 0; } catch (e) { }   // 등록시각·방막기가 빠진 달력 예약을 스스로 고침
+  try { lockRun_(30000, function () { return lnoFill_(false); }); } catch (e) { }   // 객실 리스팅번호(37열)에 빈 칸이 있으면 예약 비고에서 읽어 채움
+  return out;
+}
+// 자물쇠를 **짧게** 잡고 그 일만 하고 풉니다. 긴 작업을 한 번에 다 쥐고 있지 않게 조각으로 나눌 때 씁니다.
+// 못 잡으면(다른 저장이 돌고 있으면) 건너뜁니다 — 어차피 다음 차례에 또 돕니다.
+function lockRun_(ms, fn) {
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(ms || 30000)) return null;
+  try { return fn(); } finally { lock.releaseLock(); }
 }
 
 // 달력으로 들어온 예약에 등록시각(50)·방막기 확인(52)이 빠진 것을 찾아 채웁니다.
@@ -4748,7 +4813,8 @@ function mailTick() {
   var pp = PropertiesService.getScriptProperties(), run = +(pp.getProperty('MAIL_RUN') || 0);
   if (Date.now() - run < 4 * 60000) return { busy: true };   // 동시에 두 번 돌지 않게 (4분)
   pp.setProperty('MAIL_RUN', String(Date.now()));
-  try { return mailTickRun_(); } finally { pp.deleteProperty('MAIL_RUN'); }
+  try { var r = mailTickRun_(); try { var cn = ctTick_(); if (cn) r.ct = cn; } catch (e) { } return r; }   // 밀린 주소록도 함께 조금씩 (저장을 늦추지 않게 여기서 넣습니다)
+  finally { pp.deleteProperty('MAIL_RUN'); }
 }
 function mailTickRun_() {
   var lg = mailLogSheet_(), done = {}, lr = lg.getLastRow();
@@ -5951,7 +6017,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-08.d3cd817b';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-08.b6780fbb';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -5968,6 +6034,7 @@ function codeTick() {
   try { fxGuard_(); } catch (e) { }     // 시트가 자라 수식이 줄 끝에서 끊겼으면 다시 채움
   try { rngGuard_(); } catch (e) { }    // 다른 시트를 '몇 행까지만' 보는 수식의 끝 행을 시트 크기까지 늘림
   try { cwPpl_(true); } catch (e) { }   // 배정한 뒤에 예약 인원이 바뀐 앞으로의 청소를 맞춤 (수당·교체필요가 따라가게)
+  try { ctTick_(); } catch (e) { }      // 밀린 주소록 넣기 — 메일 확인(5분)이 멈춰 있어도 여기서 조금씩 들어가게
 }
 // 메일 확인(mailTick) 트리거가 없어지거나 주기가 다르면 다시 겁니다.
 // 2026-11-23: 트리거가 돌지 않아 16시간 동안 메일을 못 읽었고, [메일 확인]을 눌렀을 때만 처리됐습니다.
