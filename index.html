@@ -21,7 +21,7 @@
   --warn:#b4531b; --warn-soft:#fbeadf; --ok:#2c7a4c; --ok-soft:#e1f2e7; --hold:#7a5a12; --hold-soft:#f6eccd;
   --f-display:"IBM Plex Sans KR","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
   --f-body:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;
-  --r:10px; --tabh:60px;
+  --r:10px;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0d1719; --surface:#142225; --sunk:#101c1f; --ink:#e3edef; --muted:#92a6aa; --line:#253a3e;
@@ -62,11 +62,12 @@ nav.mob-tabs{display:none}
 main{max-width:var(--pw);margin:0 auto;padding-block:16px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 @media (max-width:760px){
   nav.desk-tabs{display:none}
-  nav.mob-tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);
-    padding:4px max(8px,env(safe-area-inset-right,0px)) max(10px,calc(4px + env(safe-area-inset-bottom,0px))) max(8px,env(safe-area-inset-left,0px))}
+  /* 주메뉴는 제목·연결 상태 줄 **바로 아래**에 둡니다 (전에는 화면 맨 아래 고정이었음) */
+  nav.mob-tabs{display:flex;gap:2px;border-top:1px solid var(--line);
+    padding:3px max(8px,env(safe-area-inset-right,0px)) 5px max(8px,env(safe-area-inset-left,0px))}
   nav.mob-tabs button{display:flex;align-items:center;justify-content:center;font-size:clamp(11px,3.1vw,14px);font-weight:600;padding:9px 1px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
   nav.mob-tabs button span{display:none}
-  main{padding-bottom:calc(var(--tabh) + 24px + env(safe-area-inset-bottom,0px))}
+  main{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))}
 }
 .occbar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;margin:0 0 6px;scrollbar-width:thin}
 .occbar .ob{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface);cursor:pointer;color:inherit;font:inherit;line-height:1.2}
@@ -280,7 +281,7 @@ input[type=color]{width:52px;height:32px;padding:2px;border-radius:6px;cursor:po
 .calc{display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:space-between;font-size:13px;color:var(--muted)}
 .calc b{color:var(--ink);font-variant-numeric:tabular-nums}
 .actions{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tabh) + 20px + env(safe-area-inset-bottom,0px));z-index:30;
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:30;
   background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:90vw}
 .err{color:var(--warn);font-size:13px}
 .demo-only{font-size:12px;color:var(--hold)}
@@ -406,6 +407,7 @@ body.wide{--pw:min(2600px,100%)}
     <button class="iconbtn" id="wideBtn" type="button" title="화면을 모니터 폭에 맞춰 넓게 씁니다" hidden>⇔ 넓게</button>
     <button class="iconbtn" id="reload" type="button" title="새로고침" data-s="↻">새로고침</button>
   </div>
+  <nav class="tabs mob-tabs" id="mobTabs"></nav>
   <div class="viewbar" id="viewBar" hidden></div>
   <nav class="tabs desk-tabs" id="deskTabs"></nav>
 </header>
@@ -572,13 +574,12 @@ body.wide{--pw:min(2600px,100%)}
   </section>
 </main>
 
-<nav class="tabs mob-tabs" id="mobTabs"></nav>
 <div id="modalRoot"></div>
 <div id="confirmRoot"></div>
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-08e';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-09a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1106,21 +1107,19 @@ var Demo={
 // ───────── 탭 ─────────
 var TABS=[['new','새 예약','새'],['res','예약검색','검'],['settle','객실정산','정'],['clean','청소배정','청'],['pay','청소수당','수'],['admin','관리','관']];
 function tabHtml(mob){return TABS.map(function(t){return '<button type="button" data-t="'+t[0]+'">'+(mob?'<span>'+t[2]+'</span>':'')+t[1]+'</button>'}).join('')}
-$('#deskTabs').innerHTML=tabHtml(false);$('#mobTabs').innerHTML=tabHtml(true);setTimeout(function(){try{tabFit()}catch(e){}},0);
+$('#deskTabs').innerHTML=tabHtml(false);$('#mobTabs').innerHTML=tabHtml(true);
 function show(t){
   document.querySelectorAll('[data-tab]').forEach(function(s){s.hidden=s.id!=='v-'+t});
   document.querySelectorAll('nav.tabs button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.t===t)});
-  store('tab',t);syncHotel(t);try{tabFit()}catch(e){} if(t==='admin')adminOpen(); if(t==='clean'){openClean();renderClean();cleanLoad()}
+  store('tab',t);syncHotel(t);if(t==='admin')adminOpen(); if(t==='clean'){openClean();renderClean();cleanLoad()}
 }
 document.querySelectorAll('nav.tabs').forEach(function(n){n.addEventListener('click',function(e){var b=e.target.closest('button');if(b)show(b.dataset.t)})});
-// ── 폰 조작: 하단 탭 높이 맞추기 · 뒤로가기 두 번에 종료 · 옆으로 넘겨 메뉴 이동
+// ── 폰 조작: 뒤로가기 두 번에 종료 · 옆으로 넘겨 메뉴 이동
+// (주메뉴가 제목줄 바로 아래로 올라와 더 이상 화면 맨 아래에 고정되지 않으므로, 높이를 재어
+//  본문 아래 여백을 맞추던 tabFit()·--tabh는 없앴습니다 — 이제 메뉴가 본문을 가리지 않습니다)
 function visTabs(){return [].slice.call(document.querySelectorAll('#mobTabs button, #deskTabs button'))
   .filter(function(b){return !b.hidden&&b.style.display!=='none'&&b.offsetParent!==null}).map(function(b){return b.dataset.t})
   .filter(function(t,i,a){return a.indexOf(t)===i})}
-function tabFit(){var n=$('#mobTabs');if(!n)return;   // 글자를 크게 보거나 시스템 버튼이 있어도 본문·탭이 가려지지 않게 실제 높이를 씀
-  if(getComputedStyle(n).display==='none'){document.documentElement.style.removeProperty('--tabh');return}
-  var h=n.offsetHeight;if(h>20)document.documentElement.style.setProperty('--tabh',h+'px')}
-addEventListener('resize',tabFit);addEventListener('orientationchange',function(){setTimeout(tabFit,300)});
 var BACK_ARM=false,MODAL_BACK=null;   // MODAL_BACK: 창 안에서 뒤로 갈 곳이 있으면 그 함수
 function backPush(){try{history.pushState({pms:1},'')}catch(e){}}
 backPush();
