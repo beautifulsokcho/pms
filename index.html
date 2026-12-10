@@ -579,7 +579,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-09a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-10a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -665,13 +665,34 @@ function cwToast(cw){
 // 다시 보내도 두 번 저장될 일이 없습니다. 다른 오류를 잘못 다시 보내면 그게 위험하므로 좁게 봅니다.
 var LOCK_TRY=3,LOCK_WAIT=6000;
 function isLockErr(t){return !/PIN_LOCK/.test(t)&&/lock timeout|잠금 시간|holding the lock|LOCK_BUSY|기다리다 멈췄/i.test(t)}
+// 저장할 때는 **늘 최근 기간만** 주고받습니다.
+// 전에는 저장 한 번에 예약 전체(1,240줄·310KB)를 돌려받았습니다 — 화면은 180일치(213줄·54KB)만 쓰는데도요.
+// 게다가 지난 달을 한 번 들여다보면(RESALL) 그 뒤로는 **저장할 때마다·1분마다** 전체를 받아
+// 하루 종일 느려졌습니다. 이제 기간 밖을 들고 있어도 돌려받은 것을 덧씌울 뿐(resMerge) 버리지 않습니다.
+function resWin(){return{resFrom:addDays(ymd(new Date()),-RES_BACK)}}
+// 좁게 받은 응답을 지금 들고 있는 목록에 **덧씌웁니다** — 기간 밖 예약을 잃지 않게.
+// 예약은 지워지지 않으므로(취소는 취소일을 적을 뿐) 줄 번호로 맞춰 덮고, 새 줄만 뒤에 붙이면 됩니다.
+function resMerge(d){
+  var cur=S['예약'];
+  if(!d||!d.rows||!d.partial||!cur||!cur.rows)return d;
+  if(cur.partial&&String(cur.from||'')>=String(d.from||''))return d;   // 들고 있던 것이 더 좁으면 그대로
+  var by={};d.rows.forEach(function(x){by[x.r]=x});
+  var out=cur.rows.map(function(x){var n=by[x.r];if(n){delete by[x.r];return n}return x});
+  Object.keys(by).forEach(function(k){out.push(by[k])});
+  d.rows=out;d.partial=cur.partial;d.from=cur.from;d.all=cur.all;   // 들고 있던 범위 표시를 그대로 지킵니다
+  return d;
+}
 function call(fn){return callN(0,fn,Array.prototype.slice.call(arguments,1))}
 function callN(tryN,fn,args){
   if(DEMO) return Demo[fn].apply(null,args);
+  // 저장 경로가 여럿이라(수정창·붙여넣기·엑셀·묶음저장·취소) 한 곳에서 붙입니다
+  if(fn==='saveRows'&&args[0]==='예약'&&args.length<4)args=args.concat([resWin()]);
   if(!LIVE) return Promise.reject(new Error('구글시트 연결 정보가 없습니다. 위쪽 [연결] 버튼을 누르세요.'));
   var p=GAS?new Promise(function(res,rej){var run=google.script.run.withSuccessHandler(res).withFailureHandler(rej);run[fn].apply(run,[PIN].concat(args))})
           :post(API,{fn:fn,pin:PIN,args:args});
-  p=p.then(function(d){if(d&&d.cw&&d.cw.length)cwToast(d.cw);
+  p=p.then(function(d){
+    if(fn==='saveRows'&&args[0]==='예약')d=resMerge(d);   // 좁게 받은 것을 들고 있던 목록에 덧씌움
+    if(d&&d.cw&&d.cw.length)cwToast(d.cw);
     // 이어 묵는 예약이면 앞 예약을 '청소안함'으로 바꿨다고 알려 줍니다 (저장 경로가 여럿이라 call() 한 곳에서 받습니다)
     if(d&&d.cont&&(d.cont.on||d.cont.off))toast((d.cont.on?'앞 예약을 청소안함으로 바꿨습니다':'앞 예약의 청소안함을 풀었습니다')+' — '+(d.cont.list||[]).join(' / '),9000);
     return d});   // 예약 인원을 고치면 그날 청소배정도 함께 맞췄다고 알려 줍니다

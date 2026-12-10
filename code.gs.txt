@@ -3188,23 +3188,23 @@ function contMark_(savedRows) {
     sh.getRange(i + 2, 23).setValue(noCleanMemo_(all[i][22], on));
     all[i][43] = on ? 'Y' : ''; all[i][22] = noCleanMemo_(all[i][22], on);
   };
-  var on = [], off = [];
+  var on = [], off = [], hit = [];   // hit = 실제로 고친 줄 번호 — 저장 응답에 그 줄도 함께 보내야 화면이 바로 바뀝니다
   (savedRows || []).forEach(function (r) {
     var v = all[r - 2]; if (!v) return;
     var ci = fmt_(v[6], false); if (!ci || !contKey_(v[3])) return;
     all.forEach(function (q, i) {
       if (i + 2 === r || q[23] || !same(q, v) || fmt_(q[7], false) !== ci) return;   // 앞 예약: 퇴실일 = 이 예약 입실일
       var marked = String(q[43] || '').trim().toUpperCase() === 'Y';
-      if (!v[23]) { if (!marked) { set(i, true); on.push(v[1] + ' ' + String(v[2]) + '호 ' + fmt_(q[6], false) + '~' + ci + ' → ' + fmt_(v[7], false) + ' (' + (i + 2) + '행)'); } return; }
+      if (!v[23]) { if (!marked) { set(i, true); hit.push(i + 2); on.push(v[1] + ' ' + String(v[2]) + '호 ' + fmt_(q[6], false) + '~' + ci + ' → ' + fmt_(v[7], false) + ' (' + (i + 2) + '행)'); } return; }
       // 이어 묵기로 했던 예약이 **취소**되면 그날 청소가 다시 필요합니다 — 다른 이어지는 예약이 없을 때만 품니다
       if (!marked) return;
       var other = all.some(function (z, j) { return j + 2 !== r && !z[23] && same(z, q) && fmt_(z[6], false) === ci; });
-      if (!other) { set(i, false); off.push(v[1] + ' ' + String(v[2]) + '호 ' + fmt_(q[6], false) + '~' + ci + ' (' + (i + 2) + '행)'); }
+      if (!other) { set(i, false); hit.push(i + 2); off.push(v[1] + ' ' + String(v[2]) + '호 ' + fmt_(q[6], false) + '~' + ci + ' (' + (i + 2) + '행)'); }
     });
   });
   if (on.length) { try { codeLog_('', '', '', '연속예약 → 앞 예약 청소안함 ' + on.length + '건 · ' + on.join(' / ')) } catch (e) { } }
   if (off.length) { try { codeLog_('', '', '', '이어지는 예약 취소 → 앞 예약 청소안함 해제 ' + off.length + '건 · ' + off.join(' / ')) } catch (e) { } }
-  return { on: on.length, off: off.length, list: on.concat(off) };
+  return { on: on.length, off: off.length, list: on.concat(off), rows: hit };
 }
 function contPrev_(v, all) {   // 이 예약의 입실일에 끝나는 '청소안함' 예약이 같은 객실에 있나 (= 이어 묵는 중)
   var ci = fmt_(v[6], false), h = v[1], rm = String(v[2] == null ? '' : v[2]);
@@ -4154,6 +4154,9 @@ function getDataRun_(names, opt) {
   ensureSchema_();
   var ss = SpreadsheetApp.getActive(), out = {};
   var resFrom = opt && opt.resFrom ? String(opt.resFrom).slice(0, 10) : '';   // 예약은 이 날짜 뒤만 보냄 (폰 첫 화면을 가볍게)
+  // 기간 밖이어도 **반드시 보낼 줄**(방금 저장한 줄). 지난달 이전 예약을 고쳤을 때 저장은 됐는데
+  // 화면에서 사라지는 일이 없게 합니다.
+  var keep = {}; if (opt && opt.keep) (opt.keep || []).forEach(function (r) { if (r) keep[r] = 1; });
   names.forEach(function (n) {
     if (n === '수당특별') {   // 수당설정의 특별 객실 표(14~23행): 호텔·호실·기본·추가·비고·추가 기준 인원·2단계 인원·2단계 요금
       var sd = ss.getSheetByName('수당설정'), rr = [];
@@ -4172,7 +4175,7 @@ function getDataRun_(names, opt) {
     for (var i = 1; i < vals.length; i++) {
       if (vals[i][def.key - 1] === '' || vals[i][def.key - 1] === null) continue;
       all++;
-      if (cut) {
+      if (cut && !keep[i + 1]) {
         var w = vals[i];
         if (!(String(fmt_(w[6]) || '') >= cut || String(fmt_(w[7]) || '') >= cut || String(fmt_(w[23]) || '') >= cut)) continue;
       }
@@ -4193,7 +4196,9 @@ function getDataRun_(names, opt) {
 }
 
 // ── 저장: items = [{ r: 행번호 또는 null(새 행), v: { 열번호: 값 } }]
-function saveRows(pin, name, items) {
+// opt.resFrom — 저장한 뒤 돌려줄 예약 목록의 기간. 화면이 지금 들고 있는 기간을 그대로 보내 옵니다.
+// 없으면 예전처럼 전체를 돌려줍니다(폰 앱·옛 화면).
+function saveRows(pin, name, items, opt) {
   checkPin_(pin);
   if (CTX_.role === 'cleanmgr') adminOnly_();
   if (name === '객실' && CTX_.role === 'admin') { var out0 = saveRowsRun_(name, items); if (fillOwnerPins_()) { var o2 = getDataRun_(['객실'])['객실']; o2.saved = out0.saved; o2.file = out0.file; out0 = o2; } return out0; }   // 전화번호를 넣으면 PIN 자동
@@ -4221,9 +4226,9 @@ function saveRows(pin, name, items) {
       if (!it.r && name !== '객실' && !(it.v && it.v[2])) throw new Error('호텔이 없는 새 행은 저장할 수 없습니다');
     });
   }
-  return saveRowsRun_(name, items);
+  return saveRowsRun_(name, items, opt);
 }
-function saveRowsRun_(name, items) {
+function saveRowsRun_(name, items, opt) {
   var def = SHEETS[name];
   if (!def) throw new Error('시트 없음: ' + name);
   svDrop_(name);   // 이 시트를 바꾸므로, 읽기 캐시(svals_)는 버려 뒤에서 새로 읽게 함
@@ -4330,7 +4335,12 @@ function saveRowsRun_(name, items) {
   if (name === '청소실적') { try { csFill_(sh); } catch (e) { } }   // 시트가 자라 새 줄에 수식이 없으면 끝까지 다시 채움
   var cm = null;
   if (name === '예약') { try { cm = contMark_(savedRows); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
-  var out = getDataRun_([name])[name];
+  // 돌려줄 예약은 **화면이 보고 있는 기간만**. 전에는 저장할 때마다 예약 전체(1,240줄·310KB)를
+  // 다시 만들어 보냈습니다 — 화면은 180일치만 쓰는데도요. 방금 저장한 줄은 기간 밖이어도 함께 보냅니다.
+  var gopt = (name === '예약' && opt && opt.resFrom)
+    ? { resFrom: opt.resFrom, keep: savedRows.concat((cm && cm.rows) || []) }   // 앞 예약을 청소안함으로 바꾼 줄도 함께
+    : null;
+  var out = getDataRun_([name], gopt)[name];
   if (cm && (cm.on || cm.off)) out.cont = cm;
   if (name === '예약') { try { out.cw = cwPplSave_(out.rows, savedRows); } catch (e) { } }   // 인원을 고쳤으면 그날 청소배정도 바로 맞춤 (교체필요가 따라가게)
   out.saved = savedRows; out.file = SpreadsheetApp.getActive().getName();   // 어느 파일·몇 행에 저장했는지 (화면에 표시)
@@ -6017,7 +6027,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-08.b6780fbb';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-10.c6f72ef6';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
