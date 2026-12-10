@@ -3179,6 +3179,19 @@ function noCleanMemo_(m, on) {
   return on ? (NOCLEAN_TAG_ + (t ? ' ' + t : '')) : t;
 }
 function contKey_(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }   // 화면 nmKey와 같은 기준
+// 연속예약 판단에 쓰이는 칸(호텔·호실·고객명·입실일·퇴실일·취소일)이 실제로 바뀌었나.
+// 옛 줄을 모르면(읽지 못했으면) '바뀌었다'로 봅니다 — 건너뛰어 놓치는 것보다 한 번 더 보는 쪽이 안전합니다.
+var CONT_COLS_ = [2, 3, 4, 7, 8, 24], CONT_DATE_ = { 7: 1, 8: 1, 24: 1 };
+function contChanged_(old, v) {
+  if (!old || !v) return true;
+  return CONT_COLS_.some(function (c) {
+    if (v[c] === undefined) return false;
+    var a, b;
+    if (CONT_DATE_[c]) { a = String(fmt_(old[c - 1], false) || ''); b = String(fmt_(parseDate_(v[c]), false) || ''); }
+    else { a = String(old[c - 1] == null ? '' : old[c - 1]).trim(); b = String(v[c] == null ? '' : v[c]).trim(); }
+    return a !== b;
+  });
+}
 function contMark_(savedRows) {
   var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh ? sh.getLastRow() : 0; if (lr < 2) return 0;
   var all = sh.getRange(2, 1, lr - 1, Math.min(sh.getMaxColumns(), 44)).getValues();
@@ -4237,11 +4250,29 @@ function saveRowsRun_(name, items, opt) {
     var sh = SpreadsheetApp.getActive().getSheetByName(name);
     if (sh.getMaxColumns() < def.cols) sh.insertColumnsAfter(sh.getMaxColumns(), def.cols - sh.getMaxColumns());   // 열이 모자라면 먼저 늘림 (마이그레이션 전에 자동등록이 들어오는 경우)
     var last = Math.max(sh.getLastRow(), 2);
-    var keyVals = sh.getRange(1, def.key, last, 1).getValues(), allVals = sh.getRange(1, 1, last, def.cols).getValues();
+    // ── 읽는 양: 「기존 예약에 반영」은 화면이 **줄 자리를 이미 알고 있습니다**(it.r). 그런데 전에는
+    // 어느 경우든 시트를 통째로 읽었습니다(예약 1,240행 × 53열 = 65,720칸). 통째로 읽어야 하는 것은
+    // **새 예약을 넣을 빈 줄을 찾을 때**뿐입니다. 반영만 할 때는 그 줄들만 읽습니다.
+    var news = items.some(function (it) { return !it.r; });
+    var keyVals = [], allVals = [];
+    if (news) {
+      keyVals = sh.getRange(1, def.key, last, 1).getValues();
+      allVals = sh.getRange(1, 1, last, def.cols).getValues();
+    } else {
+      var rs = items.map(function (it) { return +it.r; }).filter(function (r) { return r >= 1 && r <= last; });
+      var lo = rs.length ? Math.min.apply(null, rs) : 1, hi = rs.length ? Math.max.apply(null, rs) : 1;
+      // 고칠 줄이 시트 전체에 흩어져 있으면 통째로 읽는 것이 오히려 빠릅니다 (청소실적 dayRows_와 같은 판단)
+      if (!rs.length || hi - lo + 1 > last * 0.6) { allVals = sh.getRange(1, 1, last, def.cols).getValues(); }
+      else {
+        var blk0 = sh.getRange(lo, 1, hi - lo + 1, def.cols).getValues();
+        allVals = new Array(last);
+        for (var bi = 0; bi < blk0.length; bi++) allVals[lo - 1 + bi] = blk0[bi];
+      }
+    }
     // 새 행은 '완전히 빈 행'에만 씀 — 입실일만 빈 행(예약ID·예약코드 등이 남은 행)을 덮어쓰지 않게
     var blank = function (i) { var row = allVals[i]; return def.edit.every(function (c) { var x = row[c - 1]; return x === '' || x === null; }) && (name !== '예약' || (!row[27] && !row[28])); };
-    var used = {}, savedRows = [], ctQ = [];
-    if (name === '예약') resDupMerge_(allVals, items);   // 같은 예약이 두 줄로 들어오는 것 막기
+    var used = {}, savedRows = [], ctQ = [], contNeed = false;
+    if (name === '예약' && news) resDupMerge_(allVals, items);   // 같은 예약이 두 줄로 들어오는 것 막기 (새 줄이 있을 때만 하는 일)
     items.forEach(function (it) {
       var r = it.r;
       if (!r) {
@@ -4252,6 +4283,9 @@ function saveRowsRun_(name, items, opt) {
         used[r] = true;
       }
       savedRows.push(r);
+      // 이어 묵는 예약(연속예약) 확인은 시트를 통째로 읽습니다. 날짜·호실·호텔·이름·취소일이 **실제로
+      // 바뀌지 않았으면** 앞 예약도 그대로이므로, 그 읽기를 건너뜁니다. 새 줄은 늘 확인합니다.
+      if (name === '예약' && !contNeed) contNeed = !it.r ? true : contChanged_(allVals[r - 1], it.v);
       var oldTel = (name === '예약' && allVals[r - 1]) ? telKey_(allVals[r - 1][4]) : '';   // 고치기 전 연락처 (주소록 넣기 판단용)
       // 손님 실번호(010…)가 안심번호(050…)로 되돌아가지 않게 — 자동등록·메일·알림이 나중에 와도 실번호를 지킵니다.
       // (비우는 것은 그대로 둡니다 — 일부러 050으로 바꾸려면 먼저 비우고 저장한 뒤 넣으세요)
@@ -4334,7 +4368,7 @@ function saveRowsRun_(name, items, opt) {
   if (name === '예약') { var nw = savedRows.filter(function (r, k) { return !items[k].r && items[k].v && items[k].v[7]; }); if (nw.length) { smsAuto_(nw); try { ownerSms_(nw); } catch (e) { } } }   // 새 예약 → 예약확인 문자 · 소유주 알림 (문자 설정이 켜져 있을 때)
   if (name === '청소실적') { try { csFill_(sh); } catch (e) { } }   // 시트가 자라 새 줄에 수식이 없으면 끝까지 다시 채움
   var cm = null;
-  if (name === '예약') { try { cm = contMark_(savedRows); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
+  if (name === '예약' && contNeed) { try { cm = contMark_(savedRows); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
   // 돌려줄 예약은 **화면이 보고 있는 기간만**. 전에는 저장할 때마다 예약 전체(1,240줄·310KB)를
   // 다시 만들어 보냈습니다 — 화면은 180일치만 쓰는데도요. 방금 저장한 줄은 기간 밖이어도 함께 보냅니다.
   var gopt = (name === '예약' && opt && opt.resFrom)
@@ -6027,7 +6061,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-10.c6f72ef6';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-10.b92ed231';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
