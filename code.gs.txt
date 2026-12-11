@@ -2629,7 +2629,9 @@ function solBalRead_(p) {
   p = p || PropertiesService.getScriptProperties();
   var v = p.getProperty('SOLAPI_BAL');
   if (v === null || v === '') return null;
-  return { won: Number(v) || 0, at: p.getProperty('SOLAPI_BAL_AT') || '', err: p.getProperty('SOLAPI_BAL_ERR') || '' };
+  // 기준 시각은 **마지막으로 읽어낸 때**(BAL_OK)입니다. BAL_AT은 마지막으로 '물어본' 때라
+  // 실패해도 갱신되므로, 그걸 보여 주면 낡은 숫자를 방금 읽은 것처럼 보이게 합니다.
+  return { won: Number(v) || 0, at: p.getProperty('SOLAPI_BAL_OK') || p.getProperty('SOLAPI_BAL_AT') || '', err: p.getProperty('SOLAPI_BAL_ERR') || '' };
 }
 function solBalDrop_() {   // 문자를 보낸 뒤 — 다음 tick이 다시 물어보게 (숫자를 지우지는 않습니다, 그 동안 보여 줄 것이 없어지므로)
   try { PropertiesService.getScriptProperties().deleteProperty('SOLAPI_BAL_AT'); } catch (e) { }
@@ -2645,8 +2647,8 @@ function solBalSync_(maxMin) {   // maxMin분보다 오래됐으면 새로 물�
   var now = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
   try {
     var b = solapi_('get', '/cash/v1/balance');
-    p.setProperty('SOLAPI_BAL', String(Number(b.balance || 0) + Number(b.point || 0)));
-    p.setProperty('SOLAPI_BAL_AT', now); p.deleteProperty('SOLAPI_BAL_ERR');
+    p.setProperty('SOLAPI_BAL', String(Number(b.balance || 0) + Number(b.point || 0)));   // 충전액 + 포인트 = 실제 쓸 수 있는 돈
+    p.setProperty('SOLAPI_BAL_AT', now); p.setProperty('SOLAPI_BAL_OK', now); p.deleteProperty('SOLAPI_BAL_ERR');
   } catch (e) {
     // 못 읽어도 **지난 숫자는 남겨 둡니다** — 0원으로 보이면 충전한 줄 알고 또 충전하게 됩니다.
     p.setProperty('SOLAPI_BAL_AT', now); p.setProperty('SOLAPI_BAL_ERR', String(e && e.message || e).slice(0, 120));
@@ -3343,11 +3345,15 @@ function smsLateScan_() {
   return add.length;
 }
 function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시간 안이면 보냄 (10분 트리거 + 폰 앱 확인 때)
+  // 잔액 읽기는 **자물쇠도, 발송 설정도 필요 없습니다** — 스크립트 속성과 중계 서버만 씁니다.
+  // 전에는 자물쇠 안, 그리고 조기 반환 두 개 뒤에 있어서 ① 문자 보내기가 쉬고 있으면
+  // ② 자물쇠를 못 잡으면 **잔액이 낡은 채로 머리줄에 남았습니다** (2026-12-11: 앱 3,799원 / 실제 4,221.7원).
+  // 게다가 자물쇠를 쥔 채 중계 서버를 다녀와, 그 동안 저장까지 기다리게 했습니다.
+  try { solBalSync_(30); } catch (e) { }  // 솔라피 잔액을 담아 둠 (화면 머리줄이 이 값을 읽는다 — 화면은 묻지 않는다)
   var c = smsCfg_(); if (!c.on || !smsReady_(c)) return;
   var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) return;
   try {
     PropertiesService.getScriptProperties().setProperty('SMS_TICK_AT', String(Date.now()));
-    try { solBalSync_(30); } catch (e) { }  // 솔라피 잔액을 담아 둠 (화면 머리줄이 이 값을 읽는다 — 화면은 묻지 않는다)
     try { smsAskScan_(); } catch (e) { }   // 당일예약 '보낼까요?' 목록도 함께 훑음
     try { smsLateScan_(); } catch (e) { }  // 늦게 넣은 예약의 입실 안내도 '보낼까요?'로
     try { smsDayScan_(); } catch (e) { }   // 12시까지 미뤄 둔 당일예약 ('예약 즉시' + 시각)
@@ -6137,7 +6143,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-11.b1e1241a';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-11.61c371af';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
