@@ -161,6 +161,8 @@ button.chip.add:hover{background:var(--accent-soft)}
 .mvnote{font-size:12px;color:#8a5200;align-self:center}
 .mrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .kc.k-mv{background:#ffe9c9;color:#8a5200}
+.kc.k-miss{background:#ffd6d2;color:#a3180c}
+#cCount .k-miss{background:#ffd6d2;border-color:#e05a4a;color:#a3180c}   /* 놓친 퇴실 — 눈에 띄게 */
 .chip.hold{background:var(--hold-soft);color:var(--hold)}
 .card .dates{font-size:14px}
 .card .meta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted)}
@@ -568,7 +570,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-11a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-11b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -684,6 +686,11 @@ function callN(tryN,fn,args){
     if(d&&d.cw&&d.cw.length)cwToast(d.cw);
     // 이어 묵는 예약이면 앞 예약을 '청소안함'으로 바꿨다고 알려 줍니다 (저장 경로가 여럿이라 call() 한 곳에서 받습니다)
     if(d&&d.cont&&(d.cont.on||d.cont.off))toast((d.cont.on?'앞 예약을 청소안함으로 바꿨습니다':'앞 예약의 청소안함을 풀었습니다')+' — '+(d.cont.list||[]).join(' / '),9000);
+    // 취소된 예약의 청소 정리 — 완료 전은 지웠고, 완료 뒤는 수당에 그대로 잡히므로 꼭 알려 줍니다
+    if(d&&d.cwx){var cz=d.cwx,cm2=[];
+      if(cz.del&&cz.del.length)cm2.push('배정된 청소 '+cz.del.length+'건을 지웠습니다 — '+cz.del.join(' / '));
+      if(cz.keep&&cz.keep.length)cm2.push('⚠ 완료로 눌러 둔 청소 '+cz.keep.length+'건은 그대로 뒀습니다(수당에 잡힙니다) — '+cz.keep.join(' / ')+' · 수당을 빼려면 청소배정에서 담당자를 지우세요');
+      if(cm2.length){CW_FRESH=false;toast(cm2.join('  ·  '),cz.keep&&cz.keep.length?14000:9000)}}   // 청소배정을 다시 열면 새로 받게
     return d});   // 예약 인원을 고치면 그날 청소배정도 함께 맞췄다고 알려 줍니다
   return p.catch(function(e){var t=errText(e);
     if(t.indexOf('PIN_WRONG')>=0&&(ROLE==='manager'||ROLE==='owner')){store('role','');store('mid','');store('mpw','');toast('로그인 정보가 바뀌었습니다. 다시 로그인하세요.');setTimeout(function(){softReload()},1500);throw e}
@@ -2721,11 +2728,31 @@ function cleanTasks(){
   res.forEach(function(r){var v=r.v,k=v[R.hotel]+'|'+v[R.room],cd=cleanDay(v);
     if(cd===d){(map[k]=map[k]||{}).out=v;map[k].outR=r.r}
     if(v[R.ci]===d){(map[k]=map[k]||{}).inn=v}});
+  // ── 놓친 퇴실 (대표님 요청 2026-12-11) ───────────────────────────────────────
+  // 뒤늦게 예약을 넣어 **퇴실일이 이미 지난** 경우, 그 방은 어느 날 목록에도 안 나와 청소를 놓칩니다.
+  // 발견한 날(고른 날짜)로 바로 배정할 수 있게 함께 보여 줍니다. 저장하면 그 날짜로 청소실적이
+  // 남고, 예약에 청소이월일(49열)이 적혀 지시서·배정표도 같은 날을 가리킵니다.
+  if(d>=ymd(new Date())){   // 지난 날짜를 들여다볼 때는 넣지 않습니다 — 그 날 기준으로는 아직 놓친 것이 아닙니다
+    // 객실마다 **마지막으로 청소한 날**을 한 번만 모읍니다. 예약마다 청소실적 전체를 훑으면
+    // 예약 1,200건 × 실적 1,300줄 = 150만 번이 되고, 그것이 화면을 다시 그릴 때마다 돕니다.
+    var recLast=idx('청소실적','cwlast',function(rs){var m={};rs.forEach(function(x){
+      var kk=x.v[2]+'|'+x.v[3],dd=String(x.v[0]||'').slice(0,10);
+      if(dd&&(!m[kk]||dd>m[kk]))m[kk]=dd});return m});
+    var mLo=addDays(d,-MISS_BACK);
+    res.forEach(function(r){var v=r.v,cd=cleanDay(v),k=v[R.hotel]+'|'+v[R.room];
+      if(!cd||cd>=d||cd<mLo)return;                 // 앞으로의 퇴실은 그대로
+      if(map[k]&&map[k].out)return;                 // 그 날 퇴실 청소가 이미 잡혀 있으면 그것으로 됩니다
+      if(v[R.noClean]==='Y')return;                 // 연속예약은 청소가 없습니다
+      // 소유주가 직접 하는 청소는 실적을 남기지 않습니다 — 빼지 않으면 그 객실이 날마다 '놓친 퇴실'로 뜹니다
+      if(v[R.ownCl]==='Y'||(isOwnerClean(v[R.hotel],v[R.room])&&v[R.cleanY]!=='Y'))return;
+      if((recLast[k]||'')>=cd)return;               // 퇴실일 이후에 청소한 기록이 있으면 놓친 것이 아닙니다
+      var m0=(map[k]=map[k]||{});m0.out=v;m0.outR=r.r;m0.miss=cd});
+  }
   var done=rows('청소실적').filter(function(r){return r.v[0]===d});
   Object.keys(map).forEach(function(k){if(map[k].out&&map[k].out[R.noClean]==='Y')delete map[k]});   // 연속예약(청소안함): 그날 퇴실 청소·입실 준비 모두 없음
   var list=Object.keys(map).map(function(k){var t=map[k],p=k.split('|'),info=roomInfo(p[0],p[1])||[];
-    t.hotel=p[0];t.room=p[1];t.key=k;t.moved=!!(t.out&&t.out[R.cmove]);
-    t.type=t.out&&t.inn?'turn':t.out?'out':'in';
+    t.hotel=p[0];t.room=p[1];t.key=k;t.moved=!!(t.out&&t.out[R.cmove]);t.miss=t.miss||null;
+    t.type=t.miss?'miss':t.out&&t.inn?'turn':t.out?'out':'in';
     if(!t.inn){var lim=addDays(d,5);t.next5=(resByRoom()[p[0]+'|'+p[1]]||[]).map(function(r){return r.v}).filter(function(v){return v[R.ci]>d&&v[R.ci]<=lim})[0]||null}   // 퇴실만 있는 객실: 5일 안 다음 입실 손님 기준 (색인이 이미 입실일 순)
     var nx=t.inn||t.next5;
     t.towel=nx?(!isBlank(nx[R.towelM])?nx[R.towelM]:isBlank(nx[R.towel])?towelCount(p[0],nx[R.ppl],nx[R.n]):nx[R.towel]):'';
@@ -2740,7 +2767,7 @@ function cleanTasks(){
       if(/일반이불/.test(rec.v[11]||''))return '일반이불';
       return String(rec.v[5]==null?'':rec.v[5]).trim()===''?autoBed():''};
     var ck=d+'|'+k,st=CS[ck]||(CS[ck]={cleaner:t.rec?t.rec.v[1]:'',ppl:t.out?t.out[R.ppl]:(nx?nx[R.ppl]:''),on:true,bed:bedOf(t.rec)});st.bed0===undefined&&(st.bed0=st.bed);   // 실적 저장 전에는 미배정
-    if(st.own===undefined&&t.out)st.own0=st.own=t.out[R.ownCl]==='Y';t.st=st;if(t.type==='in')t.short=prepShort(t,d);return t;
+    if(st.own===undefined&&t.out)st.own0=st.own=t.out[R.ownCl]==='Y';t.st=st;if(t.type==='in'||(t.miss&&t.inn))t.short=prepShort(t,d);return t;   // 놓친 퇴실인데 오늘 입실도 있으면 수건·물 부족도 알려야 합니다
   });
   if(VAC){   // 공실점검: 그날 비어 있는 객실도 넣어 점검 담당자를 배정할 수 있게
     var hsV=h?[h]:hotels(),seenV={};
@@ -2755,13 +2782,14 @@ function cleanTasks(){
       list.push({hotel:hh,room:String(b2.room),key:k,type:'vac',towel:hd.towel,water:hd.water,def:true,st:st2,rec:rec||null,vac:true});
     })});
   }
-  return list.sort(function(a,b){var o={turn:0,out:0,in:1,vac:2},dir=$('#cSort').value==='desc'?-1:1;return o[a.type]-o[b.type]||dir*a.room.localeCompare(b.room,'ko',{numeric:true})});
+  return list.sort(function(a,b){var o={miss:-1,turn:0,out:0,in:1,vac:2},dir=$('#cSort').value==='desc'?-1:1;return o[a.type]-o[b.type]||dir*a.room.localeCompare(b.room,'ko',{numeric:true})});
 }
 // 호실 이름이 '대체객실'인 객실: 청소배정·객실정산에서 빼고, 객실현황에는 예약이 있는 날만 보임
 function isSelf(h,rm){var r=roomRow(h,rm);return !!r&&String(r.v[29]||'').trim().toUpperCase()==='Y'}   // 공실이면 자가 (객실 AD열)
 function isSubRoom(rm){return /^\s*대체객실/.test(String(rm==null?'':rm))}
 function isSubst(v){return isSubRoom(v[R.room])}
-var TYPE={turn:['당일 퇴실→입실','x'],out:['퇴실',''],in:['입실 준비','hold'],vac:['공실 점검','ok']};
+var TYPE={turn:['당일 퇴실→입실','x'],out:['퇴실',''],in:['입실 준비','hold'],vac:['공실 점검','ok'],miss:['놓친 퇴실','x']};
+var MISS_BACK=14;   // 놓친 퇴실을 며칠까지 거슬러 찾나
 // 입실 준비만 있는 객실: 지난 퇴실 청소 때 준비한 수건·물과 비교해 모자라면 그만큼 추가
 //  그 청소는 '그때 이미 잡혀 있던(예약일 ≤ 청소일) 5일 안 첫 입실 손님' 기준으로 준비 → 없으면 호텔 기본.
 //  뒤늦게 그 사이에 들어온 예약(예약일 > 청소일)이면 준비량이 다를 수 있어 비교함
@@ -2805,19 +2833,22 @@ function renderClean(){
   var hsC=$('#cHotel').value?[$('#cHotel').value]:hotels(),all=[];hsC.forEach(function(hh){all=all.concat(boardRows(hh,d,ts))});
   var ct=function(x){return all.filter(function(r){return r.st===x}).length};
   var chips=[['전체',all.length,'k-all'],['재실',ct('재실'),'k-stay'],['공실',ct('공실'),'k-vac'],['자가',ct('자가'),'k-self'],['청소',all.filter(function(r){return r.st==='청소'&&!r.owner}).length,'k-clean'],['소유주직접',all.filter(function(r){return r.st==='청소'&&r.owner}).length,'k-own'],['오늘입실',all.filter(function(r){return r.nIn==='오늘'}).length,'k-in'],
-    ['입실점검',ts.filter(function(t){return !t.out&&!t.vac}).length,'k-chk'],['공실점검',ts.filter(function(t){return t.vac}).length,'k-vac'],['미배정',ts.filter(function(t){return !t.vac&&!t.st.cleaner&&!ownerCleans(t)&&t.st.mv==null&&!t.st.mvx}).length,'k-un'],['이월 예정',ts.filter(function(t){return t.st.mv!=null}).length,'k-mv']];
-  chips=chips.filter(function(c){return c[1]||['자가','소유주직접','이월 예정','공실점검'].indexOf(c[0])<0});   // 자가·소유주직접은 있을 때만
+    ['입실점검',ts.filter(function(t){return !t.out&&!t.vac}).length,'k-chk'],['공실점검',ts.filter(function(t){return t.vac}).length,'k-vac'],['미배정',ts.filter(function(t){return !t.vac&&!t.st.cleaner&&!ownerCleans(t)&&t.st.mv==null&&!t.st.mvx}).length,'k-un'],['이월 예정',ts.filter(function(t){return t.st.mv!=null}).length,'k-mv'],['놓친 퇴실',ts.filter(function(t){return t.miss}).length,'k-miss']];
+  chips=chips.filter(function(c){return c[1]||['자가','소유주직접','이월 예정','공실점검','놓친 퇴실'].indexOf(c[0])<0});   // 자가·소유주직접·놓친 퇴실은 있을 때만
   $('#cCount').innerHTML='<span class="kdate">'+md(d)+'</span>'+chips.map(function(c){return '<span class="kc '+c[2]+'">'+c[0]+' <b>'+c[1]+'</b></span>'}).join('')+cWhoLine(ts);
+  var nMiss=ts.filter(function(t){return t.miss}).length;
+  var missHtml=nMiss?'<div class="awaybox no-print"><span class="aw">⚠ <b>놓친 퇴실 '+nMiss+'실</b> — 퇴실일이 지났는데 청소한 기록이 없습니다. 담당자를 골라 저장하면 <b>'+md(d)+' 청소</b>로 기록됩니다.</span></div>':'';
   var away=cleanAway(d,$('#cHotel').value);
   var awayHtml=away.length?'<div class="awaybox no-print">'+away.map(function(r){return '<span class="aw">'+esc(r.v[R.hotel])+' '+esc(r.v[R.room])+' · '+md(r.v[R.co])+' 퇴실 → <b>'+md(r.v[R.cmove])+' 청소로 이월</b></span>'}).join('')+'</div>':'';
-  if(!ts.length){$('#cList').innerHTML=awayHtml+'<div class="empty">이 날짜에 퇴실하거나 입실하는 예약이 없습니다.'+(away.length?' (위 이월 건은 넘긴 날짜에 나옵니다)':'')+'</div>';renderSheet();return}
+  if(!ts.length){$('#cList').innerHTML=missHtml+awayHtml+'<div class="empty">이 날짜에 퇴실하거나 입실하는 예약이 없습니다.'+(away.length?' (위 이월 건은 넘긴 날짜에 나옵니다)':'')+'</div>';renderSheet();return}
   var nOut=ts.filter(function(t){return t.out}).length,nVac=ts.filter(function(t){return t.vac}).length,nIn=ts.length-nOut-nVac;
   $('#cList').classList.toggle('many',ts.length>=8);   // 청소 객실이 8개 이상이면 PC 가로 4칸
-  $('#cList').innerHTML=awayHtml+ts.map(function(t,i){var o=t.out,n=t.inn,who=t.st.cleaner,uns=who!==(t.rec?t.rec.v[1]:'');
+  $('#cList').innerHTML=missHtml+awayHtml+ts.map(function(t,i){var o=t.out,n=t.inn,who=t.st.cleaner,uns=who!==(t.rec?t.rec.v[1]:'');
     var col=who?cleanerColor(who):'',prep=!o;
     var sec=t.vac?((i===0||!ts[i-1].vac)?'<div class="tsec prep">공실 점검 · '+nVac+'실</div>':''):(i===0&&o?'<div class="tsec">청소 객실 (퇴실 있음) · '+nOut+'실</div>':(prep&&(i===0||ts[i-1].out)?'<div class="tsec prep">입실 준비만 있는 객실 · '+nIn+'실</div>':''));
     return sec+'<div class="task '+t.type+(prep?' prepc':(col?' whoc':''))+'" data-k="'+esc(t.key)+'"'+(prep?(col?' style="border-left-color:'+col+'"':''):(col?' style="background:'+pastel(col)+';color:#111"':''))+'><div class="row"><span class="room">'+esc(t.hotel)+' '+esc(t.room)+'</span><span class="chip '+TYPE[t.type][1]+'">'+TYPE[t.type][0]+'</span>'+
-      (t.moved?'<span class="chip mv" title="'+esc(md(t.out[R.co]))+' 퇴실 청소를 넘겨받음">이월 '+md(t.out[R.co])+'</span>':'')+
+      (t.miss?'<span class="chip mv" title="퇴실일이 지났는데 청소한 기록이 없습니다 — 이 날짜로 배정하면 됩니다">'+md(t.miss)+' 퇴실 · 놓침</span>':'')+
+      (t.moved&&!t.miss?'<span class="chip mv" title="'+esc(md(t.out[R.co]))+' 퇴실 청소를 넘겨받음">이월 '+md(t.out[R.co])+'</span>':'')+
       (t.st.mv!=null?'<span class="chip mv">'+md(t.st.mv)+'로 이월 <small class="unsv">저장 전</small></span>':'')+
       (t.rec&&t.rec.v[12]?'<span class="chip ok" title="담당자 완료 '+esc(t.rec.v[12])+'">✓ 완료</span>':'')+
       (CADM?'<button type="button" class="chip add no-print" data-card="'+esc(t.hotel)+'|'+esc(t.room)+'" title="정산항목을 직접 넣고 사진을 올립니다">＋ 정산·사진</button>':'')+(ownerCleans(t)?'<span class="who" style="margin-left:auto">소유주 직접</span>':who?'<span class="who" style="margin-left:auto"><i class="dot" style="background:'+col+'"></i>'+esc(who)+(uns?' <small class="unsv no-print">저장 전</small>':'')+'</span>':(t.st.mv!=null||t.st.mvx?'':'<span class="chip x" style="margin-left:auto">미배정</span>'))+'</div>'+
@@ -3102,6 +3133,11 @@ $('#cSave').onclick=function(){   // 한 번에 저장: 이 날짜·호텔 청�
   var nMemo=memos.length;
   all.forEach(function(t){if(!t.out||!t.outR||(t.st.mv==null&&!t.st.mvx))return;   // 청소이월: 예약 AW열(49)에 저장 (그날 실적은 만들지 않음)
     var m0=memos.find(function(x){return x.r===t.outR});if(m0)m0.v[49]=t.st.mvx?'':t.st.mv;else memos.push({r:t.outR,v:{49:t.st.mvx?'':t.st.mv}})});
+  // 놓친 퇴실을 이 날짜로 배정하면 예약에 청소이월일(49열)을 적습니다 — 지시서·배정표가 같은 날을 가리키고,
+  // 다음에 열었을 때 또 '놓친 퇴실'로 올라오지 않게 합니다
+  all.forEach(function(t){if(!t.miss||!t.outR||!t.st.cleaner||t.st.mv!=null||t.st.mvx)return;
+    var m=memos.find(function(x){return x.r===t.outR});if(m)m.v[49]=d;else memos.push({r:t.outR,v:{49:d}})});
+  var nMiss2=all.filter(function(t){return t.miss&&t.st.cleaner&&t.st.mv==null&&!t.st.mvx}).length;
   var nMv=all.filter(function(t){return t.st.mv!=null||t.st.mvx}).length;
   all.forEach(function(t){if(!t.out||t.st.own===t.st.own0)return;var rr=rows('예약').find(function(q){return q.v===t.out||q.v[R.id]===t.out[R.id]});if(!rr)return;
     var m=memos.find(function(x){return x.r===rr.r});if(m)m.v[47]=t.st.own?'Y':'';else memos.push({r:rr.r,v:{47:t.st.own?'Y':''}})});   // 소유주 직접 청소 체크 → 예약 AU열
@@ -3126,7 +3162,7 @@ $('#cSave').onclick=function(){   // 한 번에 저장: 이 날짜·호텔 청�
   if(notes.length)p=p.then(function(){return call('saveRows','호텔',notes).then(function(x){S['호텔']=x;CNOTE={}})});
   if(clear.length||items.length)p=p.then(function(){return call('saveRows','청소실적',clear.concat(items)).then(function(x){S['청소실적']=x})});
   p.then(function(){Object.keys(CS).forEach(function(k){if(k.indexOf(d+'|')===0)delete CS[k]});renderClean();
-    toast(md(d)+(h?' '+h:'')+' 저장했습니다 · 청소실적 '+items.length+'건'+(nMv?' · 청소이월 '+nMv+'실':'')+(nMemo?' · 메모 '+nMemo+'건':'')+(rmems.length?' · 객실메모 '+rmems.length+'실':'')+(notes.length?' · 공지':'')+(miss.length?' · 미배정 '+miss.length+'실':''))})
+    toast(md(d)+(h?' '+h:'')+' 저장했습니다 · 청소실적 '+items.length+'건'+(nMv?' · 청소이월 '+nMv+'실':'')+(nMiss2?' · 놓친 퇴실 '+nMiss2+'실을 이 날로':'')+(nMemo?' · 메모 '+nMemo+'건':'')+(rmems.length?' · 객실메모 '+rmems.length+'실':'')+(notes.length?' · 공지':'')+(miss.length?' · 미배정 '+miss.length+'실':''))})
     .catch(function(e){toast('저장하지 못했습니다: '+(e&&e.message||e))}).then(function(){b.disabled=false;showDirty()});
 };
 
