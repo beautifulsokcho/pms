@@ -5823,7 +5823,8 @@ function notiParseNol_(title, text) {
     var x = L[k];
     if (!it.roomName && !/원\s*$/.test(x) && !/\//.test(x) && !/\d{4}-\d{2}-\d{2}/.test(x) && !/^[~\s]*$/.test(x)) { it.roomName = x; continue; }
     var sm = x.match(/^([\d,]{4,})\s*원$/); if (sm && !it.sale) { it.sale = Number(sm[1].replace(/,/g, '')) || 0; continue; }
-    var wm = x.match(/^([^\/\d]{1,30})\s*\/\s*(0\d[\d\-]{7,13})$/); if (wm && !it.name) { it.name = wm[1].trim(); it.tel = notiTel_(wm[2]); continue; }
+    // 번호가 0으로 시작할 때만 읽어, 국제표기('82216441346')로 오면 **이름까지 놓쳤습니다** (2026-12-11 1606호)
+    var wm = x.match(/^([^\/\d]{1,30})\s*\/\s*\+?(\d[\d\s\-]{7,16}\d)$/); if (wm && !it.name) { it.name = wm[1].trim(); it.tel = notiTel_(wm[2]); continue; }
     if (/자가|도보|대중교통|픽업/.test(x) && x.length <= 12) it.way = x;
   }
   var d2 = t.match(/~\s*(\d{4})-(\d{2})-(\d{2})/);
@@ -5838,6 +5839,14 @@ function notiParseNol_(title, text) {
 }
 function notiTel_(s) {
   var d = String(s || '').replace(/\D/g, '');
+  // 놀은 번호를 국제표기로 보낼 때가 있습니다 — '82216441346' = +82 2 1644 1346.
+  // 한국 번호는 모두 0으로 시작하므로, 0이 아니고 82로 시작하면 국가번호입니다.
+  if (d.length > 9 && d.charAt(0) !== '0' && d.slice(0, 2) === '82') d = '0' + d.slice(2);
+  if (d.slice(0, 2) === '02') {   // 서울 지역번호는 두 자리
+    if (d.length === 10) return '02-' + d.slice(2, 6) + '-' + d.slice(6);
+    if (d.length === 9) return '02-' + d.slice(2, 5) + '-' + d.slice(5);
+    return d;
+  }
   if (d.length === 12) return d.slice(0, 4) + '-' + d.slice(4, 8) + '-' + d.slice(8);
   if (d.length === 11) return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
   if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
@@ -6061,7 +6070,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-10.b92ed231';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-11.6a9a137e';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 

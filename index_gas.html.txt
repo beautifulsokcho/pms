@@ -568,7 +568,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-10a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-11a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1915,8 +1915,12 @@ function parseKakaoNol(t){
     var b=L.slice(i,k+1<starts.length?starts[k+1]:L.length).filter(Boolean),bt=b.join('\n');
     var no=(bt.match(/(?:^|\n)(\d{12,20})(?:\n|$)/)||[])[1]||'';
     var r={plat:'놀',cancel:/취소/.test(b.slice(0,2).join(' ')),name:'',tel:'',ppl:2,pplGuess:true,src:b.slice(0,6)};
-    var nt=b.find(function(x){return /^[^\d\/]{1,20}\s*\/\s*0\d{8,11}$/.test(x)});
-    if(nt){var pp=nt.split('/');r.name=pp[0].trim();var d=pp[1].replace(/\D/g,'');r.tel=d.length===12?d.slice(0,4)+'-'+d.slice(4,8)+'-'+d.slice(8):d.length===11?d.slice(0,3)+'-'+d.slice(3,7)+'-'+d.slice(7):d}
+    // '이름 / 번호' 줄. 번호가 **0으로 시작할 때만** 읽고 있어서, 놀이 국제표기로 보내는 번호
+    // ('Jungwan Kim / 82216441346' = +82 2 1644 1346)에서 **이름까지 통째로 놓쳤습니다.**
+    // 그러면 [기존 예약에 반영]이 「바뀌는 것이 없습니다」로 나옵니다 (2026-12-11 써밋베이 1606호).
+    // 하이픈·빈칸이 섞인 번호도 읽습니다.
+    var nt=b.find(function(x){return /^[^\d\/]{1,20}\s*\/\s*\+?\d[\d\s-]{7,16}\d$/.test(x)});
+    if(nt){var pp=nt.split('/');r.name=pp[0].trim();r.tel=telFmt(pp[1])}   // telFmt가 국가번호(82)를 0으로 바꿔 줍니다
     var dm,ds=[],reD=/(\d{4})-(\d{2})-(\d{2})\s*\([^)]*\)\s*\d{1,2}:\d{2}/g;
     while((dm=reD.exec(bt))&&ds.length<2)ds.push(dm[1]+'-'+dm[2]+'-'+dm[3]);
     r.ci=ds[0]||'';r.co=ds[1]||'';
@@ -2119,7 +2123,12 @@ function xlsDate(v){   // 엑셀 날짜(일련번호 또는 글자) → 'YYYY-MM
   if(typeof v==='number'){if(v<20000||v>80000)return '';var d=new Date(Math.round((v-25569)*86400000));
     return d.getUTCFullYear()+'-'+pad2(d.getUTCMonth()+1)+'-'+pad2(d.getUTCDate())}
   var m=String(v).match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);return m?m[1]+'-'+pad2(m[2])+'-'+pad2(m[3]):''}
-function telFmt(s){var d=String(s==null?'':s).replace(/[^0-9*]/g,'');
+// 국제표기로 온 번호를 국내표기로 — 놀 알림이 '82216441346'(+82 2 1644 1346)처럼 보냅니다
+function telIntl(s){var d=String(s==null?'':s).replace(/[^0-9*]/g,'');
+  if(d.length>9&&d.charAt(0)!=='0'&&d.slice(0,2)==='82')d='0'+d.slice(2);   // 한국 번호는 모두 0으로 시작하므로, 0이 아니고 82로 시작하면 국가번호입니다
+  return d}
+function telFmt(s){var d=telIntl(s);
+  if(d.slice(0,2)==='02')return d.length===10?'02-'+d.slice(2,6)+'-'+d.slice(6):d.length===9?'02-'+d.slice(2,5)+'-'+d.slice(5):d;   // 서울 지역번호는 두 자리
   return d.length===12?d.slice(0,4)+'-'+d.slice(4,8)+'-'+d.slice(8):d.length===11?d.slice(0,3)+'-'+d.slice(3,7)+'-'+d.slice(7):d.length===10?d.slice(0,3)+'-'+d.slice(3,6)+'-'+d.slice(6):d}
 // ── 객실타입 시트: 놀 허수 객실(코지 01·02) 배정 · 타입별 빈 방 추천
 function rtAll(){try{return rows('객실타입').map(function(x){var v=x.v;return {hotel:String(v[0]||''),type:String(v[1]||''),room:String(v[2]==null?'':v[2]).trim(),
