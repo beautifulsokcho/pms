@@ -570,7 +570,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-11b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-11c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -3300,6 +3300,9 @@ function sPerShow(){var room=$('#sKind').value==='room',per=$('#sPer').value;
   if(mo<1){mo=12;y--}if(mo>12){mo=1;y++}$('#sMonth').value=y+'-'+String(mo).padStart(2,'0');if($('#sOut').innerHTML.trim()||$('#sAll').innerHTML.trim())$('#sGo').click()}});
 $('#sKind').onchange=function(){sPerShow();$('#sOut').innerHTML='';$('#sManual').innerHTML='';$('#sAll').innerHTML=''};
 $('#sPer').onchange=function(){sPerShow();$('#sOut').innerHTML='';$('#sManual').innerHTML='';$('#sAll').innerHTML=''};
+function ttnNote(c,r,hd){   // 객실별 정산서 일자별 비고: 그날 떠나요 금액이 있으면 '떠나요(빅딜)' — 이미 적혀 있으면 두 번 붙이지 않음
+  var on=[7,8,9,10,11].some(function(i){return /떠나요/.test(String(hd[i]||''))&&(Number(String(r[i]==null?'':r[i]).replace(/[^\d.-]/g,''))||0)!==0});
+  c=c==null?'':String(c);if(!on||/떠나요\(빅딜\)/.test(c))return c;return c?'떠나요(빅딜) '+c:'떠나요(빅딜)'}
 function settleHtml(p,a,pid){   // 객실별 정산서 화면 HTML (보고서 결과 a → 달력·요약·일자별 3쪽)
     var cut=a.findIndex(function(r){return String(r[0]).indexOf('입실일 기준')>=0});
     var top=a.slice(0,cut-1).filter(function(r){return r.slice(0,3).some(function(c){return c!==''})});
@@ -3329,6 +3332,7 @@ function settleHtml(p,a,pid){   // 객실별 정산서 화면 HTML (보고서 �
         if(/발행/.test(r[0])){var sl=esc(r[7])+' '+esc(r[9]),h='<tr class="sum"><td colspan="3">'+esc(r[0])+(plats.length?'':' <span class="note">'+sl+'</span>')+'</td>'+(plats.length?'<td class="n" colspan="'+plats.length+'">'+sl+'</td>':'');
           idx.slice(3+plats.length).forEach(function(i){h+=(i===3||i===4||i===5)?'<td class="n">'+esc(r[i])+'</td>':'<td></td>'});return h+'</tr>'}
         var x=idx.map(function(i){return r[i]});if(x.every(function(c){return c===''||c==null}))return '';var cls=/소계/.test(r[0])?'sum':'';
+          if(!cls)x=x.map(function(c,j){return idx[j]===12?ttnNote(c,r,hd):c});   // 떠나요 예약은 비고에 '떠나요(빅딜)' (적힌 비고는 그대로 두고 앞에 붙임)
           return '<tr'+(cls?' class="'+cls+'"':'')+'>'+x.map(function(c,j){return '<td'+(/비고/.test(String(hd[idx[j]]))?' class="memo"':isNum(c)?' class="n"':'')+'>'+esc(c)+'</td>'}).join('')+'</tr>'}).join('')+'</table>';   // 비고는 줄바꿈해서 다 보이게
     // 1쪽 달력(가로) · 2쪽 정산 요약(지급합계까지) · 3쪽 일자별 정산내역(세금계산서 발행액까지)
     var calList=rows('예약').filter(function(r){var v=r.v;return v[R.hotel]===p.hotel&&String(v[R.room])===String(p.room)&&!v[R.cancel]&&v[R.excl]!=='Y'&&v[R.ci]&&v[R.co]});   // 미정산 예약은 정산서 달력에서 감춤
