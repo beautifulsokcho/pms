@@ -570,7 +570,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-11c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-12a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -859,7 +859,7 @@ function cwBoard(){   // 관리자(Y) 청소담당자: 청소 현황판 (읽기 
   var body=$('#cwBody'),vc=$('#v-clean');body.innerHTML='<div class="empty" id="cwBLoad">불러오는 중…</div>';
   PIN={cln:1,id:store('cid'),pw:store('cpw')};
   // 예약은 최근 것만 받습니다 — 전부 받으면 2천 건이 폰으로 넘어와 현황판이 한참 걸립니다 (지난 날짜를 고르면 renderClean이 그때 전체를 받아 옴)
-  (CW_LOADED?Promise.resolve():load(['호텔','객실','플랫폼','청소비요율','수건규칙','예약','청소담당자','청소실적','수당특별','객실메모'],{resFrom:addDays(ymd(new Date()),-RES_BACK)})).then(function(){CW_LOADED=true;
+  (CW_LOADED?Promise.resolve():load(['호텔','객실','플랫폼','청소비요율','수건규칙','예약','청소담당자','청소실적','수당특별','객실메모'],{resFrom:addDays(ymd(new Date()),-RES_BACK),cwFrom:cwWin().cwFrom})).then(function(){CW_LOADED=true;
     if(CTAB!=='board')return;
     body.innerHTML='';body.appendChild(vc);vc.hidden=false;document.body.classList.add('cw-board');
     if(!$('#cDate').value)$('#cDate').value=ymd(new Date());
@@ -2821,6 +2821,7 @@ function admCardOpen(h,rm){var d=$('#cDate').value;
 function renderClean(){
   if(!$('#cDate').value)return;
   if(resNeedAll(addDays($('#cDate').value,-30),renderClean))return;   // 받아 둔 기간보다 지난 날짜를 고르면 지난 예약도 받아 와서 다시 그림
+  if(cwNeedAll($('#cDate').value,renderClean))return;                  // 청소 기록도 같은 방식 (받아 둔 기간보다 지난 날짜)
   CADM=!DEMO&&LIVE&&!ROLE&&store('role')!=='cleaner'&&store('role')!=='manager'&&store('role')!=='owner';
   var hsR=hotels(),hR=$('#cHotel').value;
   if(CMGR){if(hsR.indexOf(hR)<0)hR=hsR[0]||'';$('#cHotel').innerHTML=opts(hsR,hR);$('#cHotel').value=hR;$('#cHotel').disabled=hsR.length<2}   // 매니저는 '전체'가 없습니다 — 맡은 호텔만
@@ -2946,11 +2947,21 @@ function snapClean(){var b=$('#cSnapBtn');b.disabled=true;toast('그림을 만�
   }).catch(function(e){var r=document.getElementById('printRoot');if(r)r.remove();toast('그림을 만들지 못했습니다: '+(e&&e.message||e))}).then(function(){b.disabled=false})}
 $('#cPrintBtn').onclick=printClean;$('#cSnapBtn').onclick=snapClean;
 var CW_FRESH=false;   // 이 접속에서 청소실적(배정 기록)을 새로 받았는지
+// 청소실적은 **최근 기간만** 받습니다 (2026-12-12). 전에는 청소배정 화면을 열 때·저장할 때마다 시트 전체를 받았습니다.
+// 놓친 퇴실(MISS_BACK=14일)·마지막 청소일을 보려면 오늘부터 40일 전까지면 충분합니다. 그보다 지난 날짜를 고르면 전체를 한 번 받습니다.
+var CW_BACK=40,CWALL=false;
+function cwWin(){return {cwFrom:addDays(ymd(new Date()),-CW_BACK)}}
+function cwOpt(){var d=S['청소실적'];return d&&d.partial?{cwFrom:d.from}:null}   // 저장할 때도 들고 있는 기간만 돌려받음
+function cwNeedAll(day,after){var d=S['청소실적'];
+  if(CWALL||!d||!d.partial||!day||String(day)>=String(d.from||''))return false;
+  CWALL=true;toast('지난 청소 기록을 불러오는 중…');
+  load(['청소실적']).then(function(){if(after)after()}).catch(function(){CWALL=false});
+  return true}
 function cleanLoad(){   // 청소배정 화면을 열 때 한 번: 저장해 둔 배정을 서버에서 받아 옴 (예전엔 첫 화면에서 같이 받았음)
   if(CW_FRESH||DEMO||!LIVE)return Promise.resolve();
   if(!S['청소실적'])$('#cList').innerHTML='<div class="empty">저장된 배정을 불러오는 중…</div>';
   var dirty=false;try{dirty=cDirty()>0}catch(e){}   // 받기 전에 '고치던 중인지'를 봄 (받은 뒤에 보면 새 배정이 전부 변경으로 보임)
-  return load(['청소실적','객실메모']).then(function(){CW_FRESH=true;
+  return load(['청소실적','객실메모'],CWALL?null:cwWin()).then(function(){CW_FRESH=true;
     if(!dirty)dropPending($('#cDate').value);   // 고치던 중이 아니면 받아 온 배정으로 화면을 다시 맞춤
     if(store('tab')==='clean')renderClean()})
     .catch(function(e){if(!S['청소실적'])$('#cList').innerHTML='<div class="empty err">저장된 배정을 불러오지 못했습니다: '+esc(errText(e))+'</div>'})}
@@ -3160,7 +3171,7 @@ $('#cSave').onclick=function(){   // 한 번에 저장: 이 날짜·호텔 청�
       if(rr0&&String(rr0.v[48]||'')!==String(mv0.v[49]||''))throw new Error('서버 코드가 옛 버전이라 청소이월이 저장되지 않았습니다. 관리 → 기준정보 관리에서 [업데이트 확인]을 누른 뒤 다시 저장해 주세요.')}})});
   if(rmems.length)p=p.then(function(){return call('saveRows','객실메모',rmems).then(function(x){S['객실메모']=x;CRM={}})});
   if(notes.length)p=p.then(function(){return call('saveRows','호텔',notes).then(function(x){S['호텔']=x;CNOTE={}})});
-  if(clear.length||items.length)p=p.then(function(){return call('saveRows','청소실적',clear.concat(items)).then(function(x){S['청소실적']=x})});
+  if(clear.length||items.length)p=p.then(function(){return call('saveRows','청소실적',clear.concat(items),cwOpt()).then(function(x){S['청소실적']=x})});
   p.then(function(){Object.keys(CS).forEach(function(k){if(k.indexOf(d+'|')===0)delete CS[k]});renderClean();
     toast(md(d)+(h?' '+h:'')+' 저장했습니다 · 청소실적 '+items.length+'건'+(nMv?' · 청소이월 '+nMv+'실':'')+(nMiss2?' · 놓친 퇴실 '+nMiss2+'실을 이 날로':'')+(nMemo?' · 메모 '+nMemo+'건':'')+(rmems.length?' · 객실메모 '+rmems.length+'실':'')+(notes.length?' · 공지':'')+(miss.length?' · 미배정 '+miss.length+'실':''))})
     .catch(function(e){toast('저장하지 못했습니다: '+(e&&e.message||e))}).then(function(){b.disabled=false;showDirty()});
@@ -3471,7 +3482,7 @@ function cEdit(p,inp){
   var name=inp.dataset.item,cur=Number(inp.dataset.cur)||0,val=inp.value===''?0:Number(inp.value);
   if(isNaN(val)||val===cur)return;
   inp.disabled=true;
-  load(['정산항목','정산입력']).then(function(){
+  load(['정산항목','정산입력'],{pinMonth:p.month}).then(function(){   // 정산입력은 그 달 것만 받음 (2026-12-12 — 전에는 6천 줄 전체)
     var mk=function(v){return v[0]?String(v[0]).slice(0,7):String(v[3]||'').slice(0,7)};
     var mine=rows('정산입력').filter(function(r){var v=r.v;return v[1]===p.hotel&&String(v[2])===String(p.room)&&mk(v)===p.month&&v[4]===name});
     var it=rows('정산항목').find(function(r){return r.v[0]===name&&r.v[6]==='Y'&&itemFor(r,p.hotel)}),item;
@@ -3481,7 +3492,7 @@ function cEdit(p,inp){
       else item={r:null,v:{1:p.month,2:p.hotel,3:p.room,4:'',5:name,6:'',7:'',8:delta,10:'금액 직접 수정',13:''}}}
     else{var one=mine.find(function(r){return r.v[12]});if(!one){toast(name+' 항목을 찾지 못했습니다');inp.disabled=false;return}
       var base=Number(one.v[7]!==''?one.v[7]:one.v[8])||0;item={r:one.r,v:{6:'',7:'',8:base+(val-cur)}}}
-    return call('saveRows','정산입력',[item]).then(function(d){S['정산입력']=d;toast(name+' 금액을 '+won(val)+'원으로 고쳤습니다');$('#sGo').click()});
+    return call('saveRows','정산입력',[item],{pinMonth:p.month}).then(function(d){S['정산입력']=d;toast(name+' 금액을 '+won(val)+'원으로 고쳤습니다');$('#sGo').click()});
   }).catch(function(e){inp.disabled=false;toast('저장하지 못했습니다: '+(e&&e.message||e))});
 }
 
@@ -3562,7 +3573,7 @@ function itemFor(r,hotel){var j=String(r.v[9]==null?'':r.v[9]).trim();return j==
 // ───────── 정산서 수동 항목 입력 (정산입력 시트에 저장 → 정산서에 반영) ─────────
 function renderManual(p){
   var box=$('#sManual');box.innerHTML='';if(OWNER)return;   // 소유주는 보기만
-  load(['정산항목','정산입력']).then(function(){
+  load(['정산항목','정산입력'],{pinMonth:p.month}).then(function(){   // 그 달 것만
     var items=rows('정산항목').filter(function(r){return r.v[0]&&r.v[6]==='Y'&&itemFor(r,p.hotel)&&(r.v[2]==='수동'||/^자동-(인원단가|단가|물수량)/.test(r.v[2]))}).map(function(r){return {name:r.v[0],grp:r.v[1],unit:r.v[3],vat:r.v[4]==='Y',daily:r.v[5]==='Y',auto:r.v[2]!=='수동'}});   // 수동 항목 + 단가 자동 항목(물값 등, 자동 금액에 더해짐)
     var byName={};items.forEach(function(i){byName[i.name]=i});
     var mk=function(v){return v[0]?String(v[0]).slice(0,7):String(v[3]||'').slice(0,7)};
@@ -3622,7 +3633,7 @@ function renderManual(p){
       var used={B:0,C:0};rows('정산항목').forEach(function(r){if(r.v[0]&&r.v[6]==='Y'&&itemFor(r,p.hotel)&&(r.v[1]==='B'||r.v[1]==='C'))used[r.v[1]]++});
       if(cnt.B>10-used.B||cnt.C>15-used.C){toast('정산서 빈 칸이 모자랍니다. 이 달 1회성 항목은 부가세 항목 '+(10-used.B)+'개, 미공제 '+(15-used.C)+'개까지 넣을 수 있습니다.');return}
       btn.disabled=true;
-      call('saveRows','정산입력',list).then(function(d){S['정산입력']=d;toast(list.length+'건을 저장했습니다');$('#sGo').click()})
+      call('saveRows','정산입력',list,{pinMonth:p.month}).then(function(d){S['정산입력']=d;toast(list.length+'건을 저장했습니다');$('#sGo').click()})
         .catch(function(e){btn.disabled=false;toast('저장하지 못했습니다: '+(e&&e.message||e))})};
   }).catch(function(e){box.innerHTML='<div class="empty err">수동 항목을 불러오지 못했습니다: '+esc(e&&e.message||e)+'</div>'});
 }
@@ -3727,6 +3738,8 @@ function adminRowsPerPage(){
   return Math.max(4,Math.floor((avail-40)/50));
 }
 function renderAdmin(){
+  // 청소배정·정산서는 청소실적·정산입력을 기간·달만 받아 둡니다 — 시트 편집에서는 전체가 필요하므로 다시 받습니다
+  if((A.name==='청소실적'||A.name==='정산입력')&&S[A.name]&&S[A.name].partial){var an=A.name;$('#aTable').innerHTML='<tr><td class="note">불러오는 중…</td></tr>';load([an]).then(function(){if(A.name===an)renderAdmin()});return}
   var n=A.name,sh=S[n];if(!sh)return;var ed=EDIT[n],q=$('#aFind').value.trim();
   var hc=HCOL[n],h=adminHotel(),by=!!hc&&h!=='*';
   var list=sh.rows.filter(function(r){return (!by||r.v[hc-1]===h)&&(!q||r.v.join(' ').indexOf(q)>=0)});
