@@ -3204,14 +3204,46 @@ function cwBlank_(sh, row) {   // 청소실적 한 줄 비우기 — 수식 칸(
   sh.getRange(row, 10).clearContent();
   sh.getRange(row, 12, 1, 2).clearContent();
 }
-function cwCancel_(rows) {
+// ── 예약 시트에서 **필요한 열만** 읽기 (2행부터). 돌려주는 줄은 원래 열 자리(0부터)를 그대로 써서
+// q[1]·q[23]처럼 통째로 읽은 것과 똑같이 쓸 수 있습니다. 2026-12-12: 취소 한 건 저장에 예약 시트를
+// 통째로 세 번(cwCancel_ 24열 · contMark_ 44열 · 돌려줄 목록 54열) 읽어 오래 걸렸습니다.
+// 취소 정리·연속예약 확인에 쓰는 열은 호텔·호실·이름·입실·퇴실(2~8)·메모·취소일(23~24)·청소안함(44)뿐입니다.
+var RES_PICK_ = [[2, 7], [23, 2], [44, 1]];
+function resPick_(rv, spans) {
+  var lr = rv ? rv.getLastRow() : 0; if (lr < 2) return [];
+  var mc = rv.getMaxColumns(), out = [];
+  for (var i = 0; i < lr - 1; i++) out.push([]);
+  (spans || RES_PICK_).forEach(function (s) {
+    var n = Math.min(s[1], mc - s[0] + 1); if (n < 1) return;
+    var v = rv.getRange(2, s[0], lr - 1, n).getValues();
+    for (var i = 0; i < v.length; i++) for (var j = 0; j < n; j++) out[i][s[0] - 1 + j] = v[i][j];
+  });
+  for (var k = 0; k < out.length; k++) for (var c = 0; c < 44; c++) if (out[k][c] === undefined) out[k][c] = '';
+  return out;
+}
+// 청소실적에서 그 날짜들의 줄만: 날짜(A열)만 먼저 읽고, 해당 날짜 줄이 있는 구간만 13열로 읽습니다.
+// 돌려주는 배열은 2행부터의 자리를 그대로 지키며(없는 줄은 null), 통째로 읽은 것과 똑같이 i + 2 = 행입니다.
+function cwPickDays_(cw, days) {
+  var lr = cw.getLastRow(); if (lr < 2) return [];
+  var want = {}; (days || []).forEach(function (d) { if (d) want[d] = 1; });
+  var ds = cw.getRange(2, 1, lr - 1, 1).getValues(), lo = -1, hi = -1;
+  for (var i = 0; i < ds.length; i++) if (want[fmt_(ds[i][0], false)]) { if (lo < 0) lo = i; hi = i; }
+  var out = new Array(ds.length);
+  if (lo < 0) return out;
+  var blk = cw.getRange(2 + lo, 1, hi - lo + 1, 13).getValues();
+  for (var b = 0; b < blk.length; b++) out[lo + b] = blk[b];
+  return out;
+}
+function cwCancel_(rows, res) {
   if (!rows || !rows.length) return null;
   var ss = SpreadsheetApp.getActive(), rv = ss.getSheetByName('예약'), cw = ss.getSheetByName('청소실적');
   if (!rv || !cw) return null;
-  var lrR = rv.getLastRow(), lrC = cw.getLastRow();
-  if (lrR < 2 || lrC < 2) return null;
-  var res = rv.getRange(2, 1, lrR - 1, 24).getValues();   // 호텔·호실·입실·퇴실·취소일만 보면 됩니다
-  var all = cw.getRange(2, 1, lrC - 1, 13).getValues();
+  if (cw.getLastRow() < 2) return null;
+  res = res || resPick_(rv);   // 호텔·호실·입실·퇴실·취소일만 보면 됩니다 (저장할 때 이미 읽은 것을 넘겨 받음)
+  if (!res.length) return null;
+  var days = [];
+  rows.forEach(function (r) { var v = res[r - 2]; if (v) days.push(fmt_(v[6], false), fmt_(v[7], false)); });
+  var all = cwPickDays_(cw, days);   // 청소실적 전체가 아니라 그 날짜들의 줄만
   var del = [], keep = [], hit = {};
   rows.forEach(function (r) {
     var v = res[r - 2]; if (!v) return;
@@ -3228,7 +3260,7 @@ function cwCancel_(rows) {
       });
       if (still) return;
       all.forEach(function (c, i) {
-        var row = i + 2; if (hit[row]) return;
+        var row = i + 2; if (!c || hit[row]) return;
         if (fmt_(c[0], false) !== day) return;
         if (String(c[2] || '') !== h || String(c[3] == null ? '' : c[3]).trim() !== rm) return;
         var who = String(c[1] || '').trim(); if (!who) return;   // 미배정 줄은 건드릴 것이 없습니다
@@ -3256,9 +3288,9 @@ function cwKeepWarn_(keep) {   // 완료 도장이 찍힌 청소는 지우지 �
   inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', NOTI_WARN_NUM_, lines.join('\n'), '', '', '', '', '취소된 예약의 청소']);
 }
-function contMark_(savedRows) {
+function contMark_(savedRows, all) {
   var sh = SpreadsheetApp.getActive().getSheetByName('예약'), lr = sh ? sh.getLastRow() : 0; if (lr < 2) return 0;
-  var all = sh.getRange(2, 1, lr - 1, Math.min(sh.getMaxColumns(), 44)).getValues();
+  all = all || resPick_(sh);   // 저장할 때 이미 읽은 것을 넘겨 받음 (없으면 필요한 열만 읽음)
   var same = function (a, b) { return a[1] === b[1] && String(a[2] == null ? '' : a[2]) === String(b[2] == null ? '' : b[2]) && contKey_(a[3]) === contKey_(b[3]); };
   var set = function (i, on) {
     sh.getRange(i + 2, 44).setValue(on ? 'Y' : '');
@@ -4247,12 +4279,38 @@ function getDataRun_(names, opt) {
     var def = SHEETS[n], sh = ss.getSheetByName(n);
     if (!def || !sh) { out[n] = { header: [], rows: [] }; return; }
     var last = Math.max(sh.getLastRow(), 1);
-    var vals = sh.getRange(1, 1, last, def.cols).getValues();
     var months = def.months || [];
-    var header = vals[0].map(function (h) { return String(h).replace(/\n/g, ' '); });
-    var rows = [], all = 0;
     // 지난 예약은 셀을 바꾸기 '전에' 걸러냅니다 — 바꾸는 일이 가장 오래 걸리므로, 뒤에서 거르면 헛일을 2천 행 다 합니다.
     var cut = (n === '예약' && resFrom) ? resFrom : '';   // 입실일·퇴실일·취소일 중 하나라도 기준 뒤면 보냄 (지난 예약은 필요할 때 전체로 다시 받음)
+    // ── 2단계 읽기 (2026-12-12): 기간을 정해 받을 때는 **날짜 열만 먼저** 읽어 보낼 줄을 고르고,
+    // 그 줄들이 있는 구간만 54열로 읽습니다. 전에는 저장 한 번마다 예약 시트를 통째로(1,240행 × 54열)
+    // 읽었는데, 화면이 쓰는 것은 최근 기간뿐입니다. 고른 줄이 시트 대부분에 걸치면 통째로 읽습니다.
+    var vals = null, slim = null;
+    if (cut) {
+      slim = resPick_(sh, [[1, 8], [24, 1], [28, 1]]);   // 2행부터 — 예약ID·호텔·호실·이름·입실·퇴실 · 취소일 · 예약코드
+      slim.unshift([]);                                   // vals와 같은 자리(0 = 머리줄)로 맞춤
+      var pick = [];
+      for (var s = 1; s < slim.length; s++) {
+        var z = slim[s];
+        if (z[def.key - 1] === '' || z[def.key - 1] === null) continue;
+        if (!keep[s + 1] && !(String(fmt_(z[6]) || '') >= cut || String(fmt_(z[7]) || '') >= cut || String(fmt_(z[23]) || '') >= cut)) continue;
+        pick.push(s);
+      }
+      // 고른 줄을 덩어리로 묶음 — 사이가 40줄 이하면 한 덩어리로 읽는 것이 왕복을 줄입니다.
+      // (빈 줄에 새 예약이 들어가 최근 예약이 위쪽에 섞여 있어도, 방금 저장한 옛 줄이 멀리 있어도 몇 덩어리로 끝납니다)
+      var runs = [], tot = 0;
+      pick.forEach(function (k) { var t = runs[runs.length - 1]; if (t && k - t[1] <= 40) t[1] = k; else runs.push([k, k]); });
+      runs.forEach(function (t) { tot += t[1] - t[0] + 1; });
+      if (runs.length <= 12 && tot <= last * 0.6) {
+        vals = new Array(last);
+        vals[0] = sh.getRange(1, 1, 1, def.cols).getValues()[0];
+        runs.forEach(function (t) { var blk = sh.getRange(t[0] + 1, 1, t[1] - t[0] + 1, def.cols).getValues(); for (var b = 0; b < blk.length; b++) vals[t[0] + b] = blk[b]; });
+        for (var e2 = 1; e2 < last; e2++) if (!vals[e2]) vals[e2] = slim[e2];   // 덩어리 밖 줄: 날짜 열만 (아래에서 세기·거르기·입실일 빈 줄 찾기에만 씀)
+      }
+    }
+    if (!vals) vals = sh.getRange(1, 1, last, def.cols).getValues();
+    var header = vals[0].map(function (h) { return String(h).replace(/\n/g, ' '); });
+    var rows = [], all = 0;
     for (var i = 1; i < vals.length; i++) {
       if (vals[i][def.key - 1] === '' || vals[i][def.key - 1] === null) continue;
       all++;
@@ -4439,8 +4497,11 @@ function saveRowsRun_(name, items, opt) {
   if (name === '청소실적') { try { csFill_(sh); } catch (e) { } }   // 시트가 자라 새 줄에 수식이 없으면 끝까지 다시 채움
   var cm = null;
   var cx = null;
-  if (name === '예약' && cxNew.length) { try { cx = cwCancel_(cxNew); } catch (e) { } }   // 취소된 예약의 청소 정리 (완료 전이면 지움, 완료 뒤면 알림)
-  if (name === '예약' && contNeed) { try { cm = contMark_(savedRows); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
+  // 취소 정리·연속예약 확인이 함께 쓰는 예약 열은 **한 번만**, 필요한 열(10열)만 읽습니다 — 전에는 둘이 각자 시트를 통째로 읽었습니다
+  var rpk = null;
+  if (name === '예약' && (cxNew.length || contNeed)) { try { rpk = resPick_(sh); } catch (e) { rpk = null; } }
+  if (name === '예약' && cxNew.length) { try { cx = cwCancel_(cxNew, rpk); } catch (e) { } }   // 취소된 예약의 청소 정리 (완료 전이면 지움, 완료 뒤면 알림)
+  if (name === '예약' && contNeed) { try { cm = contMark_(savedRows, rpk); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
   // 돌려줄 예약은 **화면이 보고 있는 기간만**. 전에는 저장할 때마다 예약 전체(1,240줄·310KB)를
   // 다시 만들어 보냈습니다 — 화면은 180일치만 쓰는데도요. 방금 저장한 줄은 기간 밖이어도 함께 보냅니다.
   var gopt = (name === '예약' && opt && opt.resFrom)
@@ -6143,7 +6204,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-11.61c371af';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-12.924ab4ba';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
