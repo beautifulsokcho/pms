@@ -4772,7 +4772,7 @@ function syncAirbnb_(back) {
     status[j.i] = [stamp, msg];
   });
   var lock = LockService.getScriptLock(); lock.waitLock(60000);
-  var out = null;
+  var out = null, olap = [];
   try {
     if (nl) cal.getRange(2, 6, nl, 2).setValues(status);
 
@@ -4783,7 +4783,7 @@ function syncAirbnb_(back) {
       if (v[27]) byCode[String(v[27])] = r + 1;
       if (!v[23]) byKey[v[1] + '|' + String(v[2]) + '|' + fmt_(v[6])] = r + 1;
     }
-    var added = 0, updated = 0, linked = 0, flagged = 0, seen = {}, fresh = [], warn = '';
+    var added = 0, updated = 0, linked = 0, flagged = 0, seen = {}, fresh = [], warn = '', touched = [];
     Object.keys(byRoom).forEach(function (key) {
       var p = key.split('|');
       byRoom[key].forEach(function (e) {
@@ -4798,6 +4798,7 @@ function syncAirbnb_(back) {
             } else {
               rv.getRange(row, 7, 1, 2).setValues([[parseDate_(e.ci), parseDate_(e.co)]]);
               rv.getRange(row, 29).setValue('달력 날짜 변경 ' + stamp); updated++;
+              a[6] = parseDate_(e.ci); a[7] = parseDate_(e.co); touched.push(row);   // 바뀐 날짜로 겹침 검사
             }
           } else if (String(a[28]).indexOf('취소 확인') >= 0 || String(a[28]).indexOf('날짜 다름') >= 0) rv.getRange(row, 29).setValue('');
           return;
@@ -4810,7 +4811,7 @@ function syncAirbnb_(back) {
           if (!b[4] && e.phone4) rv.getRange(row, 5).setValue('뒤4자리 ' + e.phone4);
           if (fmt_(b[7]) !== e.co) {
             if (String(b[47] || '').trim().toUpperCase() === 'Y') rv.getRange(row, 29).setValue('달력 날짜 다름 (고정) ' + e.ci + '~' + e.co + ' ' + stamp);
-            else { rv.getRange(row, 8).setValue(parseDate_(e.co)); rv.getRange(row, 29).setValue('달력 날짜 변경 ' + stamp); }
+            else { rv.getRange(row, 8).setValue(parseDate_(e.co)); rv.getRange(row, 29).setValue('달력 날짜 변경 ' + stamp); b[7] = parseDate_(e.co); touched.push(row); }
           }
           if (e.code) byCode[e.code] = row;
           linked++; return;
@@ -4849,6 +4850,7 @@ function syncAirbnb_(back) {
       added = fresh.length;
       applyOwnRooms_(rv);   // 본인계정 전용 객실: 판매·입금 0
     }
+    try { olap = calOverlap_(vals, touched, fresh, lastUsed + 1); } catch (eo) { }   // 같은 호실 겹침 (알림은 자물쇠 밖에서)
     // ── '달력에서 사라짐' 판정 ────────────────────────────────────────────
     // 달력이 **예약 0건**을 돌려주면 "전부 사라졌다"보다 **주소가 잘못됐을 가능성**이 훨씬 큽니다.
     // 2026-11-28 마리나베이 544호: 달력연결에 551호와 **같은 iCal 주소**가 들어가 있었고 그 달력은 0건이라,
@@ -4874,7 +4876,8 @@ function syncAirbnb_(back) {
   // 보충 작업은 한 열을 통째로 읽어 다시 쓰므로 **자기 몫만 짧게** 다시 잠급니다 (lockRun_).
   try { if (fresh && fresh.length) syncInbox_(fresh); } catch (e) { }   // 문자함에 '달력 자동등록' 알림 (실패해도 저장은 그대로)
   try { if (zero.length || dupUrl.length) syncWarn_(zero, dupUrl, stamp); } catch (e) { }
-  try { if (goneNew.length) goneWarn_(goneNew); } catch (e) { }   // 사라진 예약은 **바로** 알립니다 (전에는 그 줄에만 적어 아무도 못 봤습니다)
+  try { if (goneNew.length) goneWarn_(goneNew); } catch (e) { }
+  try { if (olap.length) overlapWarn_(olap); } catch (e) { }   // 같은 호실에 날짜가 겹치는 예약이 달력으로 들어오면 바로 알림   // 사라진 예약은 **바로** 알립니다 (전에는 그 줄에만 적어 아무도 못 봤습니다)
   try { out.fixed = lockRun_(30000, syncFix_) || 0; } catch (e) { }   // 등록시각·방막기가 빠진 달력 예약을 스스로 고침
   try { lockRun_(30000, function () { return lnoFill_(false); }); } catch (e) { }   // 객실 리스팅번호(37열)에 빈 칸이 있으면 예약 비고에서 읽어 채움
   return out;
@@ -4972,6 +4975,48 @@ function syncWarn_(zero, dupUrl, stamp) {
 // (2026-11-28 마리나베이 544호). 그래서 사람이 확인해야 하는데, 전에는 그 예약의 **달력확인 칸에만** 적어 두어
 // 아무도 보지 않았습니다 — 2026-12-03에 1504호 민주(2027-01-01) 건이 **11/17에 찍히고 16일 동안** 방치된 것을 알았습니다.
 // 이제 찍는 순간 문자함에 알리고(여기), 처리되지 않은 것은 아침 브리핑이 매일 다시 올립니다(calGone_).
+// ── 달력으로 들어온(또는 날짜가 바뀐) 예약이 같은 호실의 다른 예약과 겹치는지 ─────────────────
+// 2026-12-13 마리나베이 551호: Boseok 님(12/11~12/21)을 529에서 551로 옮겨 묵게 했는데, 551 리스팅이
+// 열려 있어 화평 님(12/12~12/13) 예약이 달력 자동등록으로 들어왔습니다. 화면에서 손으로 저장할 때는
+// 겹침 검사(overlaps)가 막아 주지만 달력 자동등록에는 검사가 없어, 재실 중인 551호가 12/13 청소목록에
+// 퇴실로 올라왔습니다. 막지는 않고(실제 예약이므로) 바로 알립니다. 이번에 새로 들어오거나 날짜가 바뀐
+// 줄만 보므로 같은 겹침을 매시간 다시 알리지 않습니다. 대체객실·취소된 예약·이미 끝난 예약은 뺍니다.
+function calOverlap_(vals, touched, fresh, r0) {
+  var today = fmt_(new Date(), false), list = [], all = [], mine = [], done = {};
+  var mk = function (v, r) {
+    var rm = String(v[2] == null ? '' : v[2]).trim(), ci = fmt_(v[6], false), co = fmt_(v[7], false);
+    if (!v[1] || !rm || /^\s*대체객실/.test(rm) || !ci || !co || v[23]) return null;
+    return { r: r, h: v[1], room: rm, name: String(v[3] || ''), ci: String(ci), co: String(co) };
+  };
+  for (var i = 1; i < vals.length; i++) { var x = mk(vals[i], i + 1); if (x) all.push(x); }
+  (touched || []).forEach(function (r) { var x = mk(vals[r - 1], r); if (x) mine.push(x); });
+  (fresh || []).forEach(function (n, k) {
+    var y = { r: r0 + k, h: n.h, room: String(n.r).trim(), name: '', ci: n.e.ci, co: n.e.co };
+    if (/^\s*대체객실/.test(y.room)) return;
+    mine.push(y); all.push(y);
+  });
+  mine.forEach(function (a) {
+    if (a.co < today) return;   // 이미 끝난 예약은 알려도 할 일이 없습니다 (오늘 퇴실은 오늘 청소목록에 걸리므로 알림)
+    all.forEach(function (b) {
+      if (b.r === a.r || b.h !== a.h || b.room !== a.room) return;
+      if (!(a.ci < b.co && b.ci < a.co)) return;   // 퇴실일 = 다음 입실일은 겹침이 아닙니다
+      var k = Math.min(a.r, b.r) + '-' + Math.max(a.r, b.r); if (done[k]) return; done[k] = 1;
+      list.push({ a: a, b: b });
+    });
+  });
+  return list;
+}
+function overlapWarn_(list) {
+  var d = function (s) { s = String(s || ''); return s.length >= 10 ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : s; };
+  var one = function (x) { return d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)'; };
+  var lines = ['[겹침 확인 필요] 달력 자동등록 — 같은 호실에 날짜가 겹치는 예약 ' + list.length + '건'];
+  list.slice(0, 20).forEach(function (p) { lines.push('  · ' + p.a.h + ' ' + p.a.room + '호: 달력 ' + one(p.a) + ' ↔ 기존 ' + one(p.b)); });
+  lines.push('→ 손님을 다른 방으로 옮겼다면 실제 묵는 호실로 고쳐 주세요. 그대로 두면 청소배정에 재실 객실이 퇴실로 올라옵니다.');
+  lines.push('→ 이중 예약이면 플랫폼에서 방을 막고 한쪽 예약을 정리해 주세요.');
+  try { codeLog_('달력', '', '', '겹치는 예약 ' + list.length + '건 · ' + list.map(function (p) { return p.a.h + ' ' + p.a.room + '호 ' + p.a.r + '↔' + p.b.r + '행'; }).join(' / ')); } catch (e) { }
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '겹침 확인 필요']);
+}
 function goneWarn_(list) {
   var d = function (s) { s = String(s || ''); return s.length >= 10 ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : s; };
   var lines = ['[취소 확인 필요] 달력에서 사라진 예약 ' + list.length + '건 — 장부에는 아직 살아 있습니다'];
@@ -6267,7 +6312,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-12.888c5710';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-13.1fdd30fd';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
