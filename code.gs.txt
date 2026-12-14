@@ -1680,6 +1680,7 @@ function ensureSchema_() {
   }
   if (ver < 104) {   // v104: 취소된 예약의 '최종 입금금액'(예약 P열)을 0으로 — 입금금액(수동)이 있으면 취소일보다 먼저 봐서 정산서 매출에 남았습니다
     try { var r104 = resPaidFix_(); if (r104) codeLog_('v104', '', '', r104); } catch (e) { codeLog_('v104', '', '', '실패 ' + e); }
+    try { var h104 = fxHoles_(ss.getSheetByName('예약')); if (h104.length) codeLog_('v104', '', '', '예약 수식이 빠져 있던 줄 ' + h104.length + '개 채움: ' + h104.join(',')); } catch (e) { codeLog_('v104', '', '', '수식 구멍 채우기 실패 ' + e); }
     props.setProperty('SCHEMA', '104');
   }
 }
@@ -1763,6 +1764,38 @@ function fxFill_(sh) {   // 수식 칸을 시트 끝까지 이어 줌. 끝줄에
     if (n) SpreadsheetApp.flush();
     return n;
   } catch (e) { return 0; }
+}
+// 중간 줄의 수식 구멍 — 시트 맨 끝 줄(fxFill_이 늘 채워 둠)을 본으로, 수식이 없고 값도 빈 칸에만 씁니다.
+function fxTpl_(sh) {
+  var mx = sh.getMaxRows(), lc = Math.min(sh.getLastColumn(), 60);
+  return (mx < 3 || lc < 1) ? null : sh.getRange(mx, 1, 1, lc).getFormulasR1C1()[0];
+}
+function fxRows_(sh, rows) {
+  if (!sh || !rows || !rows.length) return 0;
+  var tpl = fxTpl_(sh); if (!tpl) return 0;
+  var n = 0;
+  rows.forEach(function (r) {
+    if (r < 2 || r >= sh.getMaxRows()) return;
+    var rg = sh.getRange(r, 1, 1, tpl.length), f = rg.getFormulasR1C1()[0], v = rg.getValues()[0];
+    for (var c = 0; c < tpl.length; c++) if (tpl[c] && !f[c] && (v[c] === '' || v[c] === null)) { sh.getRange(r, c + 1).setFormulaR1C1(tpl[c]); n++; }
+  });
+  return n;
+}
+function fxHoles_(sh) {   // 시트 전체에서 수식 구멍 찾기 (자료가 있는 줄만) — 한 번 돌리는 정리용
+  if (!sh) return [];
+  var tpl = fxTpl_(sh); if (!tpl) return [];
+  var lr = sh.getLastRow(); if (lr < 2) return [];
+  var ff = sh.getRange(2, 1, lr - 1, tpl.length).getFormulasR1C1(), vv = sh.getRange(2, 1, lr - 1, tpl.length).getValues();
+  var cnt = tpl.map(function (t, c) { if (!t) return 0; var k = 0; for (var i = 0; i < ff.length; i++) if (ff[i][c]) k++; return k; });
+  var hit = [];
+  for (var i = 0; i < ff.length; i++) {
+    if (!vv[i].some(function (x, c) { return !ff[i][c] && x !== '' && x !== null; })) continue;   // 빈 줄은 건너뜀
+    var miss = false;
+    for (var c = 0; c < tpl.length; c++) if (tpl[c] && cnt[c] >= 20 && !ff[i][c] && (vv[i][c] === '' || vv[i][c] === null)) { miss = true; break; }
+    if (miss) hit.push(i + 2);
+  }
+  fxRows_(sh, hit);
+  return hit;
 }
 function fxGuard_() {   // 한 시간마다: 자라는 시트의 수식이 끝까지 이어져 있는지
   var ss = SpreadsheetApp.getActive(), out = [];
@@ -4542,6 +4575,9 @@ function saveRowsRun_(name, items, opt) {
         if (sh.getMaxColumns() >= 53) sh.getRange(r, 53).clearContent();
       }
     });
+    // 새 줄을 중간의 빈 줄에 쓰면, 그 줄의 수식이 지워져 있던 경우 유효·정산그룹·입금금액이 비어
+    // 정산서 인원·숙박일수에서 빠졌습니다 (2026-11-27 써밋베이 1504호·1004호). 새로 쓴 줄은 수식을 채웁니다.
+    if (FX_SHEETS_.indexOf(name) >= 0) { try { fxRows_(sh, savedRows.filter(function (r, k) { return !items[k].r; })); } catch (e) { } }
     SpreadsheetApp.flush();
     // 주소록은 자물쇠를 풀고 나서 넣습니다 (아래 ctQ 처리) — 구글 연락처 서버를 다녀오는 동안 다른 저장을 막지 않게
     if (name === '달력연결') sortCal_(sh);
