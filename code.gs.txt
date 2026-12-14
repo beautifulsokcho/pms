@@ -320,7 +320,7 @@ function ensureSchema_() {
   if (SCHEMA_OK_) return;
   var props = PropertiesService.getScriptProperties();
   var ver = +(props.getProperty('SCHEMA') || 1);
-  if (ver >= 103) { SCHEMA_OK_ = true; return; }
+  if (ver >= 104) { SCHEMA_OK_ = true; return; }
   var ss = SpreadsheetApp.getActive();
   if (ver < 38) {   // 이 버전 이전 DB에서만 실행 (이미 적용된 변경은 다시 하지 않음)
   if (!ss.getSheetByName('수건규칙')) {
@@ -1678,6 +1678,38 @@ function ensureSchema_() {
     try { var n103 = lnoFill_(false); if (n103) codeLog_('v103', '', '', '객실 리스팅번호 ' + n103 + '칸 채움 (예약 비고에서 읽음)'); } catch (e) { }
     props.setProperty('SCHEMA', '103');
   }
+  if (ver < 104) {   // v104: 취소된 예약의 '최종 입금금액'(예약 P열)을 0으로 — 입금금액(수동)이 있으면 취소일보다 먼저 봐서 정산서 매출에 남았습니다
+    try { var r104 = resPaidFix_(); if (r104) codeLog_('v104', '', '', r104); } catch (e) { codeLog_('v104', '', '', '실패 ' + e); }
+    props.setProperty('SCHEMA', '104');
+  }
+}
+// ── 예약 P열 '최종 입금금액' — 취소일(X)이 있으면 0 ─────────────────────────────
+// 메일 자동등록은 에어비앤비 '호스트 수입'을 O열 '입금금액(수동)'에 넣습니다. 옛 P열 수식은
+// IF(O<>"",O, … IF(X<>"",0,N)) 이라 O에 값이 있으면 취소일을 보지 않았고, 정산 입금금액(AI)이
+// P를 그대로 쓰므로 취소된 예약이 정산서 매출에 남았습니다 (2026-11 써밋베이 1320호 11/21·11/28).
+// 인원·숙박일수·청소비는 이미 취소를 빼고 있어, 날짜별 줄에 인원은 한 건인데 금액만 두 건으로 나왔습니다.
+// 취소 위약금을 받은 경우는 정산입력에 따로 넣습니다.
+var RES_PAID_F_ = '=IF(AND(RC15="",RC12=""),"",IF(RC24<>"",0,IF(RC15<>"",RC15,RC14)))';
+function resPaidFix_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName('예약');
+  if (!sh || sh.getMaxRows() < 2) return '';
+  var n = sh.getMaxRows() - 1, rg = sh.getRange(2, 16, n, 1), ff = rg.getFormulasR1C1(), fixed = 0;
+  // 수식이 있는 칸만 바꿉니다 — 손으로 적은 값은 그대로 (setFormulas는 수식 없는 칸을 비우므로 이어진 묶음마다 씁니다)
+  var runs = [], st = -1;
+  for (var i = 0; i <= n; i++) {
+    var on = i < n && ff[i][0] && ff[i][0] !== RES_PAID_F_;
+    if (on && st < 0) st = i;
+    if (!on && st >= 0) { runs.push([st, i - st]); st = -1; }
+  }
+  runs.forEach(function (x) {
+    var arr = []; for (var k = 0; k < x[1]; k++) arr.push([RES_PAID_F_]);
+    sh.getRange(2 + x[0], 16, x[1], 1).setFormulasR1C1(arr); fixed += x[1];
+  });
+  if (!fixed) return '';
+  // 바뀐 예약을 남겨 둡니다 — 이미 보낸 정산서를 다시 봐야 할 수 있습니다
+  var vv = sh.getRange(2, 1, n, 24).getValues(), hit = [];
+  vv.forEach(function (v) { if (v[23] !== '' && v[14] !== '' && N_(v[14])) hit.push(v[1] + ' ' + v[2] + ' ' + fmt_(v[6]) + ' ' + v[3] + ' ' + N_(v[14])); });
+  return 'P열 ' + fixed + '칸 수식 바꿈 · 취소인데 입금액이 남아 있던 예약 ' + hit.length + '건' + (hit.length ? ': ' + hit.join(' / ') : '');
 }
 // ── 청소실적: 구분(G)·단계(H)·자동금액(I)·최종금액(K) 수식 채우기 ──────────────
 // 이 네 칸은 처음에 사람이 손으로 채워 내려 둔 수식이라, 시트가 그 아래로 자라면
