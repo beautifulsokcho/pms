@@ -320,7 +320,7 @@ function ensureSchema_() {
   if (SCHEMA_OK_) return;
   var props = PropertiesService.getScriptProperties();
   var ver = +(props.getProperty('SCHEMA') || 1);
-  if (ver >= 104) { SCHEMA_OK_ = true; return; }
+  if (ver >= 105) { SCHEMA_OK_ = true; return; }
   var ss = SpreadsheetApp.getActive();
   if (ver < 38) {   // 이 버전 이전 DB에서만 실행 (이미 적용된 변경은 다시 하지 않음)
   if (!ss.getSheetByName('수건규칙')) {
@@ -1683,6 +1683,26 @@ function ensureSchema_() {
     try { var h104 = fxHoles_(ss.getSheetByName('예약')); if (h104.length) codeLog_('v104', '', '', '예약 수식이 빠져 있던 줄 ' + h104.length + '개 채움: ' + h104.join(',')); } catch (e) { codeLog_('v104', '', '', '수식 구멍 채우기 실패 ' + e); }
     props.setProperty('SCHEMA', '104');
   }
+  if (ver < 105) {   // v105: 대행수수료는 객실 '정산항목 적용' 목록과 상관없이 계산 — 목록에 없다고 빠졌습니다 (써밋베이 1913호 '물값, 청소비')
+    try { var r105 = feeAlways_(); if (r105) codeLog_('v105', '', '', r105); } catch (e) { codeLog_('v105', '', '', '실패 ' + e); }
+    props.setProperty('SCHEMA', '105');
+  }
+}
+// ── 객실정산서 공제 항목: 대행수수료는 '정산항목 적용'(K1) 목록과 별개 ──────────────
+// K1이 비어 있으면 모든 항목, 아니면 K2~M2(목록의 항목명)에 걸리는 항목만 계산합니다. 대행수수료도 같은 거름을 지나
+// 목록에 '대행수수료'가 없으면 0이 됐습니다. 이제 K1이 '없음'(관리자 직접 운영 객실, v53)일 때만 빠지고 나머지는 늘 계산합니다.
+function feeAlways_() {
+  var st = SpreadsheetApp.getActive().getSheetByName('객실정산서'); if (!st) return '';
+  var rg = st.getRange(1, 3, 40, 1), ff = rg.getFormulas(), n = 0;
+  for (var i = 0; i < ff.length; i++) {
+    var f = ff[i][0]; if (!f || f.indexOf('대행수수료') < 0 || f.indexOf('FEEALL') >= 0) continue;
+    var m = f.match(/MATCH\("([BC])"&\(ROW\(\)-(\d+)\),('?정산항목'?)!\$I\$2:\$I\$61,0\)/); if (!m) continue;
+    var head = 'IF(OR(TRIM($K$1)="",';
+    var k = f.indexOf(head); if (k < 0) continue;
+    var add = 'AND(TRIM($K$1)<>"없음",N("FEEALL")=0,IFERROR(INDEX(' + m[3] + '!$C$2:$C$61,MATCH("' + m[1] + '"&(ROW()-' + m[2] + '),' + m[3] + '!$I$2:$I$61,0))="자동-대행수수료",FALSE)),';
+    st.getRange(i + 1, 3).setFormula(f.slice(0, k + head.length) + add + f.slice(k + head.length)); n++;
+  }
+  return n ? '객실정산서 공제 ' + n + '칸 — 대행수수료는 정산항목 적용 목록과 상관없이 계산' : '';
 }
 // ── 예약 P열 '최종 입금금액' — 취소일(X)이 있으면 0 ─────────────────────────────
 // 메일 자동등록은 에어비앤비 '호스트 수입'을 O열 '입금금액(수동)'에 넣습니다. 옛 P열 수식은
