@@ -4871,7 +4871,7 @@ function syncAirbnb_(back) {
       if (v[27]) byCode[String(v[27])] = r + 1;
       if (!v[23]) byKey[v[1] + '|' + String(v[2]) + '|' + fmt_(v[6])] = r + 1;
     }
-    var added = 0, updated = 0, linked = 0, flagged = 0, seen = {}, fresh = [], warn = '';
+    var added = 0, updated = 0, linked = 0, flagged = 0, seen = {}, fresh = [], warn = '', backList = [];
     Object.keys(byRoom).forEach(function (key) {
       var p = key.split('|');
       byRoom[key].forEach(function (e) {
@@ -4888,6 +4888,11 @@ function syncAirbnb_(back) {
               rv.getRange(row, 29).setValue('달력 날짜 변경 ' + stamp); updated++;
             }
           } else if (String(a[28]).indexOf('취소 확인') >= 0 || String(a[28]).indexOf('날짜 다름') >= 0) rv.getRange(row, 29).setValue('');
+          // 「달력에서 사라짐 → 자동 취소」한 예약이 달력에 **다시 나타나면** 취소가 틀렸을 수 있습니다 — 되돌리지는 않고 알립니다
+          if (a[23] && String(a[28]).indexOf('자동 취소') >= 0) {
+            rv.getRange(row, 29).setValue('자동 취소 뒤 달력에 다시 나타남 · 확인 필요 ' + stamp);
+            backList.push({ r: row, h: a[1], room: String(a[2]).trim(), name: String(a[3] || ''), ci: e.ci, co: e.co });
+          }
           return;
         }
         row = byKey[p[0] + '|' + p[1] + '|' + e.ci];
@@ -4941,18 +4946,21 @@ function syncAirbnb_(back) {
     // 달력이 **예약 0건**을 돌려주면 "전부 사라졌다"보다 **주소가 잘못됐을 가능성**이 훨씬 큽니다.
     // 2026-11-28 마리나베이 544호: 달력연결에 551호와 **같은 iCal 주소**가 들어가 있었고 그 달력은 0건이라,
     // 멀쩡한 11/28·12/31 예약 두 건이 「사라짐」으로 찍혔습니다. 그래서 0건인 호실은 판정을 보류하고 알립니다.
-    var zero = [], goneNew = [];
+    var zero = [], goneNew = [], goneCx = [], goneHold = [];
     for (var q = 1; q < vals.length; q++) {
       var w = vals[q]; if (!w[27] || w[23]) continue;
       var wk = w[1] + '|' + String(w[2]).trim();
       if (okRoom[wk] !== true || fmt_(w[6]) < today || seen[String(w[27])]) continue;
       if (!(byRoom[wk] || []).length) { if (zero.indexOf(wk) < 0) zero.push(wk); continue; }   // 0건 달력 → 보류
+      var gx = { r: q + 1, h: w[1], room: String(w[2]).trim(), name: String(w[3] || ''), ci: fmt_(w[6]), co: fmt_(w[7]), code: String(w[27]) };
       if (String(w[28]).indexOf('취소 확인') < 0) {
         rv.getRange(q + 1, 29).setValue('달력에서 사라짐 · 취소 확인 필요 ' + stamp);
-        goneNew.push({ r: q + 1, h: w[1], room: String(w[2]).trim(), name: String(w[3] || ''), ci: fmt_(w[6]), co: fmt_(w[7]) });
-      }
+        goneNew.push(gx);
+      } else if (goneAge_(w[28], now) >= GONE_WAIT_MIN_) goneCx.push(gx);   // 다음 차례에도 여전히 없음 → 자동 취소 후보
       flagged++;
     }
+    // 한 번에 너무 많이 사라지면 달력 주소가 바뀐 것일 가능성이 큽니다 — 그때는 취소하지 않고 알리기만 합니다
+    if (goneCx.length > GONE_CX_MAX_) { goneHold = goneCx; goneCx = []; }
     SpreadsheetApp.flush();
     out = { added: added, updated: updated, linked: linked, flagged: flagged, rooms: Object.keys(byRoom).length, errors: errors, stamp: stamp, fixed: 0, warn: warn };
   } finally { lock.releaseLock(); }
@@ -4963,6 +4971,9 @@ function syncAirbnb_(back) {
   try { if (fresh && fresh.length) syncInbox_(fresh); } catch (e) { }   // 문자함에 '달력 자동등록' 알림 (실패해도 저장은 그대로)
   try { if (zero.length || dupUrl.length) syncWarn_(zero, dupUrl, stamp); } catch (e) { }
   try { if (goneNew.length) goneWarn_(goneNew); } catch (e) { }   // 사라진 예약은 **바로** 알립니다 (전에는 그 줄에만 적어 아무도 못 봤습니다)
+  try { if (goneCx.length) out.cancelled = goneCancel_(goneCx, stamp); } catch (e) { out.warn = (out.warn ? out.warn + ' / ' : '') + '자동 취소 못 함: ' + (e && e.message || e); }
+  try { if (goneHold.length) goneHoldWarn_(goneHold); } catch (e) { }
+  try { if (backList.length) goneBackWarn_(backList); } catch (e) { }
   try { out.fixed = lockRun_(30000, syncFix_) || 0; } catch (e) { }   // 등록시각·방막기가 빠진 달력 예약을 스스로 고침
   try { lockRun_(30000, function () { return lnoFill_(false); }); } catch (e) { }   // 객실 리스팅번호(37열)에 빈 칸이 있으면 예약 비고에서 읽어 채움
   return out;
@@ -5056,17 +5067,67 @@ function syncWarn_(zero, dupUrl, stamp) {
   inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '달력 주소 확인']);
 }
-// 달력에서 사라진 예약은 **자동 취소하지 않습니다** — 달력이 잠깐 비거나 iCal 주소가 틀려도 사라진 것처럼 보이므로
-// (2026-11-28 마리나베이 544호). 그래서 사람이 확인해야 하는데, 전에는 그 예약의 **달력확인 칸에만** 적어 두어
-// 아무도 보지 않았습니다 — 2026-12-03에 1504호 민주(2027-01-01) 건이 **11/17에 찍히고 16일 동안** 방치된 것을 알았습니다.
-// 이제 찍는 순간 문자함에 알리고(여기), 처리되지 않은 것은 아침 브리핑이 매일 다시 올립니다(calGone_).
+// 달력에서 사라진 예약 — 처음 사라진 차례에는 「달력에서 사라짐 · 취소 확인 필요」만 찍고 문자함에 알립니다(goneWarn_).
+// **다음 차례(GONE_WAIT_MIN_분 뒤)에도 여전히 없으면 자동으로 취소**하고 '방풀기 확인'을 붙입니다(goneCancel_).
+// 전에는 자동 취소를 안 하고 사람이 확인하기를 기다렸는데, 그 사이 에어비앤비가 비게 된 날짜를 다른 손님에게 팔아
+// 장부에 겹친 예약이 생겼습니다 — 2026-12-16 써밋베이 1519호: 혜경(12/16~20)이 12/11에 사라졌는데 살아 있는 채로 남고,
+// 12/12에 Jungeun(12/14~18)이 같은 방에 들어와 이틀이 겹쳤습니다. 날짜 변경은 같은 예약코드로 날짜만 바뀌어 들어오므로
+// (위 byCode) 사라짐으로 잡히지 않습니다 — 날짜를 바꿨다가 취소한 예약은 사라짐으로 잡혀 취소됩니다.
+// 안전장치: 달력이 0건이면 판정 보류(위), 한 번에 GONE_CX_MAX_건이 넘게 사라지면 취소하지 않고 알림(goneHoldWarn_),
+// 자동 취소한 예약이 달력에 다시 나타나면 알림(goneBackWarn_) — 되돌리기는 사람이 합니다.
+var GONE_WAIT_MIN_ = 50;   // 처음 사라진 뒤 이만큼 지나 다시 봐도 없으면 취소 (달력은 1시간마다 돕니다)
+var GONE_CX_MAX_ = 8;      // 한 번에 이보다 많이 사라지면 주소 문제로 보고 취소하지 않음
+function goneAge_(note, now) {   // 「… 취소 확인 필요 yyyy-MM-dd HH:mm」이 찍힌 뒤 몇 분 지났나 (못 읽으면 0)
+  var m = String(note || '').match(/(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)/);
+  if (!m) return 0;
+  var t = Utilities.parseDate(m[0], tz_(), 'yyyy-MM-dd HH:mm');
+  return (now.getTime() - t.getTime()) / 60000;
+}
+function goneCancel_(list, stamp) {
+  var rv = SpreadsheetApp.getActive().getSheetByName('예약'), today = String(stamp).slice(0, 10), items = [], done = [];
+  list.forEach(function (x) {
+    var cur = rv.getRange(x.r, 1, 1, 29).getValues()[0];   // 자물쇠를 푼 사이 사람이 고쳤을 수 있으니 다시 봅니다
+    if (String(cur[27]) !== x.code || cur[23] || String(cur[28]).indexOf('취소 확인') < 0) return;
+    var note = String(cur[21] || ''); note = (note ? note + ' / ' : '') + '취소 ' + today + ' (달력에서 사라짐 · 자동 취소 · ' + x.code + ')';
+    items.push({ r: x.r, v: { 24: today, 22: note, 29: '달력에서 사라짐 → 자동 취소 ' + stamp } });
+    done.push(x);
+  });
+  if (!items.length) return 0;
+  saveRowsQ_('예약', items);   // 저장 경로를 타야 '방풀기 확인'·청소 정리(cwCancel_)가 같이 됩니다
+  var d = function (s) { s = String(s || ''); return s.length >= 10 ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : s; };
+  var lines = ['[자동 취소] 달력에서 사라진 예약 ' + done.length + '건을 취소했습니다 — 방풀기 확인해 주세요'];
+  done.slice(0, 20).forEach(function (x) {
+    lines.push('  · ' + x.h + ' ' + x.room + '호 ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)');
+  });
+  lines.push('→ 다른 플랫폼에서 막아 둔 날짜를 풀어 주세요. 잘못 취소된 것이면 예약검색에서 취소일을 지우면 되돌아갑니다.');
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '자동 취소']);
+  return done.length;
+}
+function goneHoldWarn_(list) {
+  var p = PropertiesService.getScriptProperties(), sig = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd') + '|' + list.length;
+  if (p.getProperty('GONE_HOLD_') === sig) return;   // 한 시간마다 돌므로 하루 한 번만
+  p.setProperty('GONE_HOLD_', sig);
+  var lines = ['[자동 취소 보류] 달력에서 사라진 예약이 ' + list.length + '건이나 됩니다 — 달력 주소가 바뀌었을 수 있어 취소하지 않았습니다'];
+  list.slice(0, 12).forEach(function (x) { lines.push('  · ' + x.h + ' ' + x.room + '호 ' + x.ci + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)'); });
+  lines.push('→ 관리 → 달력연결에서 주소를 확인해 주세요. 정말 취소된 것이면 예약검색에서 취소해 주세요.');
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '자동 취소 보류']);
+}
+function goneBackWarn_(list) {
+  var lines = ['[취소 되돌리기 확인] 자동 취소한 예약이 달력에 다시 나타났습니다 ' + list.length + '건'];
+  list.slice(0, 12).forEach(function (x) { lines.push('  · ' + x.h + ' ' + x.room + '호 ' + x.ci + '~' + x.co + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)'); });
+  lines.push('→ 플랫폼에서 살아 있는 예약이면 예약검색에서 취소일을 지워 되돌리고, 방을 다시 막아 주세요.');
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '취소 되돌리기 확인']);
+}
 function goneWarn_(list) {
   var d = function (s) { s = String(s || ''); return s.length >= 10 ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : s; };
   var lines = ['[취소 확인 필요] 달력에서 사라진 예약 ' + list.length + '건 — 장부에는 아직 살아 있습니다'];
   list.slice(0, 20).forEach(function (x) {
     lines.push('  · ' + x.h + ' ' + x.room + '호 ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)');
   });
-  lines.push('→ 플랫폼에서 정말 취소된 것이면 예약검색에서 찾아 취소해 주세요. 달력 주소가 바뀐 것일 수도 있으니 먼저 확인하세요.');
+  lines.push('→ 1시간 뒤 다음 확인 때도 달력에 없으면 자동으로 취소하고 방풀기 확인을 붙입니다. 그 전에 플랫폼에서 확인해 보세요.');
   inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '취소 확인 필요']);
 }
@@ -6355,7 +6416,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-14.9406124b';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-16.5ae2068d';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
