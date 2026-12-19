@@ -6445,7 +6445,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-19.8ac1fee7';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-20.b1f0a7c3';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -7135,8 +7135,11 @@ function briefData_() {
         } else if (ctDay >= yday) d.ct.dup++;   // 이미 주소록에 있던 번호
       } else if (!x[23] && String(x[7] || '') >= today && !/^01[016789]\d{7,8}$/.test(String(x[4] == null ? '' : x[4]).replace(/[^\d]/g, ''))
                  && String(x[4] || '').trim()) d.ct.safe++;   // 앞으로 묵을 예약 중 안심번호·가린 번호
-      if (String(x[51] || '').indexOf('확인필요') === 0) d.blk.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + ' 입실');
-      if (String(x[52] || '').indexOf('확인필요') === 0) d.open.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + '~' + co.slice(5) + ' 취소');
+      // 앱의 '확인했습니다' 버튼이 보이는 예약만 셉니다 (앱 needBlk·needOpen과 같은 조건).
+      // 전에는 칸 글자만 봐서, 취소된 예약에 남은 방막기 '확인필요'(앱에선 버튼이 안 보임)와
+      // 취소를 되돌린 예약에 남은 방풀기 '확인필요'가 아침마다 다시 떴습니다 (2026-12-20 써밋베이 1902 민경태 등 12건).
+      if (!cx && String(x[51] || '').indexOf('확인필요') === 0 && ci >= today && !blkOffHotel_(x[1])) d.blk.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + ' 입실');
+      if (cx && String(x[52] || '').indexOf('확인필요') === 0 && co >= today && !blkOffHotel_(x[1])) d.open.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + '~' + co.slice(5) + ' 취소');
     });
   } catch (e) { d.err.push('예약: ' + (e && e.message || e)); }
 
