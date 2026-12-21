@@ -6321,7 +6321,30 @@ function notiReg_(ctx, it, at) {
   var nameEq = resNameEq_;
   if (it.kind === 'cancel') {
     var plre = it.plat === '떠나요' ? /떠나요/ : /놀/;
-    var row = mailFind_(ctx, hasNo) || mailFind_(ctx, function (v) { return !v[23] && mailYmd_(v[6]) === it.ci && nameEq(v[3], it.name) && plre.test(String(v[10])) && (!it.room || String(v[2]) === it.room); });
+    // 짧은 요약 알림('[예약취소] [숙박] … 1004호(…) / 이*희 / 12.31(목) …')은 예약번호도 호실 칸도 없습니다.
+    // 전에는 호실을 모르면 **입실일·가린 이름만** 맞춰 맨 먼저 나온 줄을 취소해서,
+    // 2026-12-21 1004호 이현희 취소 알림이 같은 날 입실하는 1601호 이다희(이*희) 예약을 취소했습니다.
+    // 그래서 ① 상품명 안의 호실 번호를 먼저 읽고 ② 호실을 끝내 모르면 상품명까지 맞추며
+    // ③ 맞는 예약이 둘 이상이면 아무것도 취소하지 않고 확인을 부탁합니다.
+    if (!it.room && it.roomName) { var rc = notiRoomOf_(ctx, it.roomName, ''); if (rc) it.room = rc; }
+    var row = mailFind_(ctx, hasNo);
+    if (!row) {
+      var prodC = it.room ? '' : notiProd_(it.roomName), hits = [];
+      for (var ci0 = 1; ci0 < ctx.res.length; ci0++) {
+        var v0 = ctx.res[ci0];
+        if (v0[6] === '' || v0[23] || mailYmd_(v0[6]) !== it.ci || !nameEq(v0[3], it.name) || !plre.test(String(v0[10]))) continue;
+        if (it.co && mailYmd_(v0[7]) && mailYmd_(v0[7]) !== it.co) continue;
+        if (it.room && String(v0[2]).trim() !== it.room) continue;
+        if (no && resNoCol_(v0) && resNoCol_(v0) !== no) continue;   // 예약번호가 서로 다르면 다른 예약
+        hits.push({ r: ci0 + 1, v: v0 });
+      }
+      if (!it.room && prodC && hits.length > 1) {
+        var hp = hits.filter(function (x) { return notiProd_(String(x.v[21] || '').split('/')[0]) === prodC; });
+        if (hp.length) hits = hp;
+      }
+      if (hits.length > 1) return { result: '취소 안 함 · 맞는 예약이 ' + hits.length + '건(' + hits.map(function (x) { return x.v[2] + '호 ' + x.v[3]; }).join(', ') + ') — 직접 확인해 주세요', warn: true };
+      row = hits[0] || null;
+    }
     if (!row) return { result: '해당 예약 없음', warn: true };
     if (row.v[23]) return { result: '이미 취소', hotel: row.v[1], room: row.v[2] };
     // 떠나요는 '환불 요청 접수' 단계라 전에는 자동 취소하지 않고 알리기만 했습니다.
@@ -6445,7 +6468,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-19.8ac1fee7';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-21.c4a1e9d2';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
