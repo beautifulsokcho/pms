@@ -1,6 +1,6 @@
 {
-  "code": 22,
-  "name": "2.2",
+  "code": 23,
+  "name": "2.3",
   "url": "https://beautifulsokcho.github.io/pms/roomsend.apk",
-  "note": "주소록에 이름과 플랫폼이 붙어 저장되던 문제 (이가연놀 → 이가연 놀)"
+  "note": "보낸 결과를 서버가 받을 때까지 다시 알림 — 문자가 전송중에 멈추던 문제"
 }

@@ -3497,6 +3497,7 @@ function smsTick() {   // 일정 문구 발송: 보낼 시각이 지났고 24시
   SMS_RV_ = { on: true };   // 이 tick 동안 예약 시트는 한 번만 읽어 훑기 다섯 곳이 같이 씀 (smsRows_)
   try {
     PropertiesService.getScriptProperties().setProperty('SMS_TICK_AT', String(Date.now()));
+    try { gwStuckWarn_(); } catch (e) { }  // 20분 넘게 '보냄'이 확인되지 않은 문자 알림
     try { smsAskScan_(); } catch (e) { }   // 당일예약 '보낼까요?' 목록도 함께 훑음
     try { smsLateScan_(); } catch (e) { }  // 늦게 넣은 예약의 입실 안내도 '보낼까요?'로
     try { smsDayScan_(); } catch (e) { }   // 12시까지 미뤄 둔 당일예약 ('예약 즉시' + 시각)
@@ -3541,6 +3542,46 @@ function smsNow(pin, to, text) {   // 관리자: 번호·내용을 바로 보냄
 // 폰이 절전(Doze)에 들어가면 15~30분 조용할 수 있어 예전의 10분은 너무 짧았습니다.
 // 폰은 이미 보냈는데 결과 보고만 못 온 경우, 다시 내보내면 손님이 같은 문자를 두 번 받습니다.
 var GW_RETRY_MIN_ = 25, GW_RETRY_MSG_ = '재전송 1회 (앞서 보냈을 수 있음)', GW_RETRY_RE_ = /재전송/;
+// 새 폰 앱(2.3~)은 결과를 폰에 적어 두고 서버가 받을 때까지 다시 알리며, 밀린 결과가 없을 때 st.ack를 붙여 확인합니다.
+// 그때 '전송중'으로 남은 것은 폰이 못 받은 문자이므로 25분을 기다리지 않고 바로 다시 줍니다 (이미 보낸 문자는 폰이 ID로 걸러 두 번 보내지 않음).
+// 새 앱에 준 줄에는 H열에 '폰 받음 N회'를 적습니다 — 이 표시가 없는 줄(예전 앱이 가져간 것)은 이미 갔을 수 있어 예전처럼 25분 뒤 한 번만.
+var GW_ACK_MAX_ = 10, GW_ACK_RE_ = /폰 받음 (\d+)회/;
+function gwTook_(h) { return +((String(h || '').match(GW_ACK_RE_) || [])[1] || 0); }
+function gwAgain_(row, took, now, ack) {   // '전송중'인 줄을 다시 줄까
+  if (String(row[4]) !== '전송중' || !took) return false;
+  var n = gwTook_(row[7]);
+  if (ack && n) return n < GW_ACK_MAX_;
+  return now - took > GW_RETRY_MIN_ * 60000 && !GW_RETRY_RE_.test(String(row[7] || ''));
+}
+// 20분이 지나도 '보냄'이 확인되지 않은 문자 → 문자함 「알림」 + 메일 (문자마다 한 번).
+// 2026-12-22 2003호: 비밀번호 문자가 두 번 다 결과 없이 '전송중'에 멈췄는데 앱에는 아무 표시가 없었습니다.
+var GW_WARN_MIN_ = 20;
+function gwStuckWarn_() {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('문자대기'), p = PropertiesService.getScriptProperties();
+  if (!sh || sh.getLastRow() < 2 || smsCfg_().via !== 'app') return 0;
+  var lr = sh.getLastRow(), from = Math.max(2, lr - 199), now = new Date(), was = String(p.getProperty('GW_WARNED') || '').split(','), keep = [], bad = [];
+  sh.getRange(from, 1, lr - from + 1, 10).getValues().forEach(function (x) {
+    if (['대기', '전송중'].indexOf(String(x[4])) < 0) return;
+    var t = gwTime_(x[1] instanceof Date ? Utilities.formatDate(x[1], tz_(), 'yyyy-MM-dd HH:mm:ss') : x[1]);
+    if (!t || now - t < GW_WARN_MIN_ * 60000 || now - t > 24 * 3600000) return;
+    keep.push(String(x[0])); if (was.indexOf(String(x[0])) < 0) bad.push(x);
+  });
+  if (!bad.length) { if (keep.join(',') !== was.join(',')) p.setProperty('GW_WARNED', keep.join(',')); return 0; }
+  var who = {}, lg = ss.getSheetByName('문자기록');
+  if (lg && lg.getLastRow() > 1) { var l2 = lg.getLastRow(), f2 = Math.max(2, l2 - 299);
+    lg.getRange(f2, 1, l2 - f2 + 1, 7).getValues().forEach(function (x) { who['log:' + x[0]] = x[3] + ' ' + x[4] + '호 ' + x[5] + ' · ' + x[6]; }); }
+  var lines = ['[문자 발송 확인 필요] ' + bad.length + '건 — 손님이 못 받았을 수 있습니다'];
+  bad.slice(0, 15).forEach(function (x) {
+    lines.push('· ' + (who[String(x[9])] || String(x[3] || '').replace(/\s+/g, ' ').slice(0, 34)) + ' · ' + telKey_(String(x[2]))
+      + ' · ' + (String(x[4]) === '대기' ? '폰이 아직 안 가져감' : '폰이 가져갔지만 결과가 없음'));
+  });
+  if (bad.length > 15) lines.push('· 외 ' + (bad.length - 15) + '건');
+  lines.push('→ 급하면 손님에게 직접 연락해 주세요. 발송 폰의 객실알람 앱을 열어 보고, 안 나갔으면 관리 → 문자 설정에서 [실패한 문자 다시 보내기]를 누르세요.');
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '문자 발송 확인']);
+  p.setProperty('GW_WARNED', keep.join(','));
+  try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '[객실관리] 손님이 못 받았을 수 있는 문자 ' + bad.length + '건', lines.join('\n')); } catch (e) { }
+  return bad.length;
+}
 function gwSheet_() {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('문자대기');
   if (!sh) { sh = ss.insertSheet('문자대기'); sh.getRange(1, 1, 1, 10).setValues([['ID', '만든 시각', '받는 번호', '문구', '상태', '가져간 시각', '결과 시각', '오류', '예약 행', '예약 칸']]).setFontWeight('bold'); sh.setFrozenRows(1); sh.getRange('C:C').setNumberFormat('@'); }
@@ -3603,16 +3644,20 @@ function gwPullRun_(token, st) {
   try { lock.waitLock(30000); }
   catch (e) { return { msgs: [], busy: true, fast: true, phone: ph.phone, phones: ph.phones }; }   // 다른 작업이 시트를 쓰는 중이면 오류 대신 '잠시 뒤 다시' (앱이 1분 뒤 재확인)
   try {
+    gwDoneLate_();   // 시트가 바빠 미뤄 둔 발송 결과부터 (안 그러면 이미 보낸 문자를 다시 내보냄)
+    var dev = String(st.dev || ''), ack = !!st.ack && !!dev && p.getProperty('GW_TOOK_DEV') === dev;   // 지난번에 가져간 폰이 바로 이 폰일 때만
+    if (p.getProperty('GW_TOOK_DEV') !== dev) p.setProperty('GW_TOOK_DEV', dev);
     var sh = gwSheet_(), lr = sh.getLastRow(), out = []; if (lr < 2) return { msgs: [], fast: fast, phone: ph.phone, phones: ph.phones };
     var vals = sh.getRange(2, 1, lr - 1, 8).getValues(), stamp = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss');
     for (var i = 0; i < vals.length && out.length < 10; i++) {
       var s = vals[i][4], took = gwTime_(vals[i][5] instanceof Date ? Utilities.formatDate(vals[i][5], tz_(), 'yyyy-MM-dd HH:mm:ss') : vals[i][5]);
-      var again = s === '전송중' && took && now - took > GW_RETRY_MIN_ * 60000 && !GW_RETRY_RE_.test(String(vals[i][7] || ''));   // 다시 내보낼 때가 된 것 (딱 한 번만)
+      var again = gwAgain_(vals[i], took, now, ack);   // 다시 내보낼 때가 된 것
       if (s === '대기' || again) {
         var rawTo = String(vals[i][2]), dualTo = /#\s*$/.test(rawTo);
         out.push({ id: String(vals[i][0]), to: telKey_(rawTo) + (dualTo ? '#' : ''), text: String(vals[i][3]) });   // 시트가 숫자로 저장해 0이 날아간 번호도 되살려 보냄
         sh.getRange(i + 2, 5, 1, 2).setValues([['전송중', stamp]]);
-        if (again) sh.getRange(i + 2, 8).setValue(GW_RETRY_MSG_);
+        if (st.keep) sh.getRange(i + 2, 8).setValue('폰 받음 ' + (gwTook_(vals[i][7]) + 1) + '회' + (again && !ack ? ' · ' + GW_RETRY_MSG_ : ''));   // st.keep = 결과를 적어 두는 새 앱
+        else if (again) sh.getRange(i + 2, 8).setValue(GW_RETRY_MSG_);
       }
     }
     return { msgs: out, fast: fast, phone: ph.phone, phones: ph.phones };
@@ -3735,8 +3780,22 @@ function gwDone(token, results) {
   gwAuth_(token);
   var sh = gwSheet_(), lr = sh.getLastRow(); if (lr < 2) return { ok: true };
   var lock = LockService.getScriptLock();
-  try { lock.waitLock(30000); } catch (e) { return { ok: false, busy: true }; }
-  try {
+  try { lock.waitLock(30000); }
+  catch (e) {   // 다른 작업이 시트를 쓰는 중 — 버리지 않고 적어 두었다가 다음 확인 때 반영 (예전에는 버려서 보낸 문자가 '전송중'에 남았습니다)
+    try { PropertiesService.getScriptProperties().setProperty('GW_DONE_' + Utilities.getUuid().slice(0, 8), JSON.stringify(results || [])); return { ok: true, later: true }; }
+    catch (e2) { return { ok: false, busy: true }; }
+  }
+  try { return gwDoneRun_(results); } finally { lock.releaseLock(); }
+}
+function gwDoneLate_() {   // 미뤄 둔 결과 반영 (자물쇠를 쥔 채로 부름)
+  var p = PropertiesService.getScriptProperties(), all = p.getProperties();
+  Object.keys(all).forEach(function (k) {
+    if (!/^GW_DONE_[0-9a-f]{8}$/.test(k)) return;
+    try { gwDoneRun_(JSON.parse(all[k])); p.deleteProperty(k); } catch (e) { }
+  });
+}
+function gwDoneRun_(results) {   // 자물쇠를 쥔 채로 부름
+    var sh = gwSheet_(), lr = sh.getLastRow(); if (lr < 2) return { ok: true };
     var vals = sh.getRange(2, 1, lr - 1, 10).getValues(), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'), rv = SpreadsheetApp.getActive().getSheetByName('예약');
     var logs = [], marks = [], dup = 0;
     (results || []).forEach(function (res) {
@@ -3754,7 +3813,6 @@ function gwDone(token, results) {
     smsLogSetMany_(marks);
     if (logs.length) { var ib = inboxSheet_(); ib.getRange(ib.getLastRow() + 1, 1, logs.length, 10).setValues(logs); }   // appendRow를 줄마다 부르면 6줄에 20초가 걸려 폰이 응답을 못 기다린다
     return dup ? { ok: true, dup: dup } : { ok: true };
-  } finally { lock.releaseLock(); }
 }
 // ── 문자함: 발송 폰에 온 문자·전화를 앱이 올림(gwInbox) → '문자함' 시트. 관리자 화면에서 읽고 답장(smsReply) → 발송 폰이 보냄
 function inboxSheet_() {
@@ -3965,9 +4023,10 @@ function smsRetryFailed(pin, hours) {
   var now = new Date(), h = Math.min(Math.max(Number(hours) || 24, 1), 168);
   var vv = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues(), n = 0;
   vv.forEach(function (x, i) {
-    if (String(x[4]) !== '실패') return;
+    if (String(x[4]) !== '실패' && String(x[4]) !== '전송중') return;
     var t = gwTime_(x[1] instanceof Date ? Utilities.formatDate(x[1], tz_(), 'yyyy-MM-dd HH:mm:ss') : x[1]);
     if (!t || now - t > h * 3600000) return;
+    if (String(x[4]) === '전송중' && now - t < GW_WARN_MIN_ * 60000) return;   // 지금 보내는 중일 수 있음 — 20분 넘게 결과가 없는 것만
     sh.getRange(i + 2, 5, 1, 4).setValues([['대기', '', '', '']]); n++;
   });
   if (n) { try { fcmWake_('sms'); } catch (e) { } }
@@ -3979,17 +4038,7 @@ function smsWatch() {   // 시간 트리거(1시간마다): 폰 앱이 오래 �
   var now = new Date(), vv = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues();
   var pend = vv.filter(function (x) { var t = gwTime_(x[1] instanceof Date ? Utilities.formatDate(x[1], tz_(), 'yyyy-MM-dd HH:mm:ss') : x[1]); return (x[4] === '대기' || x[4] === '전송중') && t && now - t > 30 * 60000; });
   var old = pend.length;
-  var stuck = pend.filter(function (x) { return x[4] === '전송중' && GW_RETRY_RE_.test(String(x[7] || '')); });   // 다시 내보냈는데도 폰이 결과를 알려주지 않음 → 두 번 갔을 수 있어 사람이 확인
-  if (stuck.length) {
-    var la = +(p.getProperty('GW_STUCK_AT') || 0);
-    if (now - la > 6 * 3600000) {
-      p.setProperty('GW_STUCK_AT', String(+now));
-      MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '[객실관리] 결과를 알 수 없는 문자 ' + stuck.length + '건 (두 번 갔을 수 있음)',
-        '폰 앱이 가져간 뒤 결과를 알려주지 않아 한 번 더 내보낸 문자입니다. 폰이 이미 보냈다면 손님이 같은 문자를 두 번 받았을 수 있습니다.\n\n'
-        + stuck.map(function (x) { return '· ' + x[1] + ' · ' + String(x[2]) + ' · ' + String(x[3] || '').slice(0, 40); }).join('\n')
-        + '\n\n구글시트 「문자대기」 시트에서 상태·오류 칸을 확인해 주세요.');
-    }
-  }
+  // 결과를 알 수 없는 문자('전송중'에 멈춤)는 gwStuckWarn_이 20분 만에 문자함과 메일로 알립니다 (smsTick)
   try { smsFailWarn_(smsFail_()); } catch (e) { }   // 폰이 '실패'를 돌려준 줄 — 쌓인 채 조용했던 자리
   if (!old) return;
   var seen = p.getProperty('GW_SEEN') || '', st = {}; try { st = JSON.parse(p.getProperty('GW_STATE') || '{}'); } catch (e) { }
@@ -6321,8 +6370,35 @@ function notiReg_(ctx, it, at) {
   var nameEq = resNameEq_;
   if (it.kind === 'cancel') {
     var plre = it.plat === '떠나요' ? /떠나요/ : /놀/;
-    var row = mailFind_(ctx, hasNo) || mailFind_(ctx, function (v) { return !v[23] && mailYmd_(v[6]) === it.ci && nameEq(v[3], it.name) && plre.test(String(v[10])) && (!it.room || String(v[2]) === it.room); });
-    if (!row) return { result: '해당 예약 없음', warn: true };
+    // 놀·놀호텔 취소는 **예약번호로만** 맞춥니다 (2026-12-21 오빠: "기본이 예약번호여야").
+    // 전에는 예약번호가 없는 짧은 요약 알림('[예약취소] [숙박] … 1004호(…) / 이*희 / 12.31(목) …')이 오면
+    // 입실일·가린 이름만 맞춰 맨 먼저 나온 줄을 취소해서, 1004호 이현희 취소가 같은 날 입실하는
+    // 1601호 이다희(이*희) 예약을 취소했습니다. 이제 짧은 요약 알림은 취소하지 않고 예약번호가 있는
+    // 자세한 알림을 기다립니다(자세한 알림이 안 오면 확인 카드로 알려 직접 취소).
+    // 떠나요 문자('예약취소 - 1504호(오션뷰)/12월21일…')는 원래 예약번호가 없어 호실·입실일·이름으로 맞춥니다.
+    var isNol = it.plat !== '떠나요';
+    if (isNol && !no) {   // 자세한 알림이 먼저 와서 이미 취소됐으면 조용히 넘김 (호실·입실일·이름이 모두 맞는 취소된 줄)
+      var rb = it.room || (it.roomName ? notiRoomOf_(ctx, it.roomName, '') : '');
+      var gone = rb && mailFind_(ctx, function (v) { return v[23] && String(v[2]).trim() === rb && mailYmd_(v[6]) === it.ci && nameEq(v[3], it.name) && plre.test(String(v[10])); });
+      if (gone) return { result: '이미 취소', hotel: gone.v[1], room: gone.v[2] };
+      return { result: '취소 안 함 · 예약번호가 없는 요약 알림 — 예약번호 있는 알림을 기다림 (안 오면 직접 취소)', warn: true };
+    }
+    var row = no ? mailFind_(ctx, hasNo) : null;
+    if (!row && !isNol) {
+      if (!it.room && it.roomName) { var rc = notiRoomOf_(ctx, it.roomName, ''); if (rc) it.room = rc; }
+      var hits = [];
+      for (var ci0 = 1; ci0 < ctx.res.length; ci0++) {
+        var v0 = ctx.res[ci0];
+        if (v0[6] === '' || v0[23] || mailYmd_(v0[6]) !== it.ci || !nameEq(v0[3], it.name) || !plre.test(String(v0[10]))) continue;
+        if (!it.room || String(v0[2]).trim() !== it.room) continue;          // 호실을 모르면 맞추지 않음
+        if (it.co && mailYmd_(v0[7]) && mailYmd_(v0[7]) !== it.co) continue;
+        if (no && resNoCol_(v0) && resNoCol_(v0) !== no) continue;            // 예약번호가 서로 다르면 다른 예약
+        hits.push({ r: ci0 + 1, v: v0 });
+      }
+      if (hits.length > 1) return { result: '취소 안 함 · 맞는 예약이 ' + hits.length + '건 — 직접 확인해 주세요', warn: true };
+      row = hits[0] || null;
+    }
+    if (!row) return { result: no ? '해당 예약 없음 (예약번호 ' + no + ')' : '해당 예약 없음', warn: true };
     if (row.v[23]) return { result: '이미 취소', hotel: row.v[1], room: row.v[2] };
     // 떠나요는 '환불 요청 접수' 단계라 전에는 자동 취소하지 않고 알리기만 했습니다.
     // 실제로는 거의 그대로 승인하시므로(2026-11-24 사용자 결정) 바로 취소하고,
@@ -6445,7 +6521,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-19.8ac1fee7';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-22.a7f04b93';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -7135,8 +7211,11 @@ function briefData_() {
         } else if (ctDay >= yday) d.ct.dup++;   // 이미 주소록에 있던 번호
       } else if (!x[23] && String(x[7] || '') >= today && !/^01[016789]\d{7,8}$/.test(String(x[4] == null ? '' : x[4]).replace(/[^\d]/g, ''))
                  && String(x[4] || '').trim()) d.ct.safe++;   // 앞으로 묵을 예약 중 안심번호·가린 번호
-      if (String(x[51] || '').indexOf('확인필요') === 0) d.blk.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + ' 입실');
-      if (String(x[52] || '').indexOf('확인필요') === 0) d.open.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + '~' + co.slice(5) + ' 취소');
+      // 앱의 '확인했습니다' 버튼이 보이는 예약만 셉니다 (앱 needBlk·needOpen과 같은 조건).
+      // 전에는 칸 글자만 봐서, 취소된 예약에 남은 방막기 '확인필요'(앱에선 버튼이 안 보임)와
+      // 취소를 되돌린 예약에 남은 방풀기 '확인필요'가 아침마다 다시 떴습니다 (2026-12-20 써밋베이 1902 민경태 등 12건).
+      if (!cx && String(x[51] || '').indexOf('확인필요') === 0 && ci >= today && !blkOffHotel_(x[1])) d.blk.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + ' 입실');
+      if (cx && String(x[52] || '').indexOf('확인필요') === 0 && co >= today && !blkOffHotel_(x[1])) d.open.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + '~' + co.slice(5) + ' 취소');
     });
   } catch (e) { d.err.push('예약: ' + (e && e.message || e)); }
 
