@@ -4331,24 +4331,28 @@ function blkNeed_(hotel, ci) {
   return String(fmt_(ci, false) || '') >= today && !blkOffHotel_(hotel);
 }
 
+// 예약 한 줄을 본인계정으로 바꿀 때 고칠 칸 { 열: 값 } — 이미 본인계정으로 맞춰져 있으면 빈 객체
+function ownVals_(a) {
+  var o = {}, sale = Number(a[11]) || 0, dep = Number(a[14]) || 0, keep = [];
+  if (a[41] === '' || a[41] === undefined) {   // 본인계정 입금액(AP): 입금 → 없으면 판매×(1−수수료율)
+    if (dep) o[42] = dep; else if (sale) o[42] = Math.round(sale * (1 - (Number(a[12]) || 0)));
+  }
+  if (a[36] !== 'Y') o[37] = 'Y';
+  if (sale) keep.push('판매 ' + a[11]);
+  if (dep) keep.push('입금 ' + a[14]);
+  if (keep.length) o[22] = (a[21] ? a[21] + ' / ' : '') + '본인계정 (원래 ' + keep.join(', ') + ')';
+  if (a[11] === '' || sale) o[12] = 0;
+  if (a[14] === '' || dep) o[15] = 0;
+  return o;
+}
 function applyOwnRooms_(rv) {
   var own = ownRooms_(), lr = rv.getLastRow();
   if (lr < 2 || !Object.keys(own).length) return;
   var v = rv.getRange(2, 1, lr - 1, Math.min(42, rv.getMaxColumns())).getValues();
   v.forEach(function (a, k) {
     if (!a[6] || !own[a[1] + '|' + a[2]] || String(a[10] || 'ABNB') !== 'ABNB') return;   // 에어비앤비 예약만
-    var r = k + 2;
-    if (rv.getMaxColumns() >= 42 && (a[41] === '' || a[41] === undefined)) {   // 본인계정 입금액(AP): 입금 → 없으면 판매×(1−수수료율)
-      var amt = a[14] !== '' && Number(a[14]) !== 0 ? Number(a[14]) : (a[11] !== '' && Number(a[11]) !== 0 ? Math.round(Number(a[11]) * (1 - (Number(a[12]) || 0))) : '');
-      if (amt !== '') rv.getRange(r, 42).setValue(amt);
-    }
-    if (a[36] !== 'Y') rv.getRange(r, 37).setValue('Y');
-    var keep = [];
-    if (a[11] !== '' && Number(a[11]) !== 0) keep.push('판매 ' + a[11]);
-    if (a[14] !== '' && Number(a[14]) !== 0) keep.push('입금 ' + a[14]);
-    if (keep.length) rv.getRange(r, 22).setValue((a[21] ? a[21] + ' / ' : '') + '본인계정 (원래 ' + keep.join(', ') + ')');
-    if (a[11] === '' || Number(a[11]) !== 0) rv.getRange(r, 12).setValue(0);
-    if (a[14] === '' || Number(a[14]) !== 0) rv.getRange(r, 15).setValue(0);
+    var o = ownVals_(a);
+    Object.keys(o).forEach(function (c) { if (+c <= rv.getMaxColumns()) rv.getRange(k + 2, +c).setValue(o[c]); });
   });
 }
 var V15_ = {"itemB": "=IF(INDEX($B$1:$B$40,ROW())=\"\",\"\",IF(OR(TRIM($K$1)=\"\",AND($K$2<>\"\",ISNUMBER(SEARCH($K$2,INDEX($B$1:$B$40,ROW())))),AND($L$2<>\"\",ISNUMBER(SEARCH($L$2,INDEX($B$1:$B$40,ROW())))),AND($M$2<>\"\",ISNUMBER(SEARCH($M$2,INDEX($B$1:$B$40,ROW()))))),IFERROR(IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"자동-청소비\",ROUND(SUMIFS(예약!$AJ$2:$AJ$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1)*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"자동-대행수수료\",ROUND($C$11*N($J$1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"자동-인원단가\",ROUND(SUMIFS(예약!$J$2:$J$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1,예약!$U$2:$U$2001,\"Y\",예약!$AD$2:$AD$2001,\"<>Y\")*N(INDEX(정산항목!$D$2:$D$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"자동-단가*인원수*숙박일수\",ROUND(SUMIFS(예약!$AN$2:$AN$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1,예약!$U$2:$U$2001,\"Y\",예약!$AD$2:$AD$2001,\"<>Y\")*N(INDEX(정산항목!$D$2:$D$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"자동-단가*숙박일수\",ROUND(SUMIFS(예약!$I$2:$I$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1,예약!$U$2:$U$2001,\"Y\",예약!$AD$2:$AD$2001,\"<>Y\")*N(INDEX(정산항목!$D$2:$D$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),ROUND(SUMIFS(정산입력!$I$2:$I$2001,정산입력!$K$2:$K$2001,TEXT($H$1,\"yyyy-mm\"),정산입력!$B$2:$B$2001,$B$1,정산입력!$C$2:$C$2001,$D$1&\"\",정산입력!$E$2:$E$2001,INDEX(정산항목!$A$2:$A$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"B\"&(ROW()-13),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0)))))),\"\"),0))", "itemC": "=IF(INDEX($B$1:$B$40,ROW())=\"\",\"\",IF(OR(TRIM($K$1)=\"\",AND($K$2<>\"\",ISNUMBER(SEARCH($K$2,INDEX($B$1:$B$40,ROW())))),AND($L$2<>\"\",ISNUMBER(SEARCH($L$2,INDEX($B$1:$B$40,ROW())))),AND($M$2<>\"\",ISNUMBER(SEARCH($M$2,INDEX($B$1:$B$40,ROW()))))),IFERROR(IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"자동-송금수수료\",IF(AND($H$1>=DATE(2026,11,1),TRIM(IFERROR(INDEX(객실!$J$2:$J$301,MATCH(1,INDEX((객실!$B$2:$B$301=$B$1)*(객실!$C$2:$C$301=$D$1&\"\"),0),0)),\"\"))<>\"\",NOT(ISNUMBER(SEARCH(\"농협\",TRIM(IFERROR(INDEX(객실!$J$2:$J$301,MATCH(1,INDEX((객실!$B$2:$B$301=$B$1)*(객실!$C$2:$C$301=$D$1&\"\"),0),0)),\"\"))))),$C$11-$C$24-(IF(ROW()>25,SUM($C$25:INDEX($C$25:$C$39,ROW()-25)),0)+IF(ROW()<39,SUM(INDEX($C$25:$C$39,ROW()-23):$C$39),0))>0),ROUND(N(INDEX(정산항목!$D$2:$D$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))),0),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"자동-청소비\",ROUND(SUMIFS(예약!$AJ$2:$AJ$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1)*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"자동-대행수수료\",ROUND($C$11*N($J$1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"자동-인원단가\",ROUND(SUMIFS(예약!$J$2:$J$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1,예약!$U$2:$U$2001,\"Y\",예약!$AD$2:$AD$2001,\"<>Y\")*N(INDEX(정산항목!$D$2:$D$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"자동-단가*인원수*숙박일수\",ROUND(SUMIFS(예약!$AN$2:$AN$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1,예약!$U$2:$U$2001,\"Y\",예약!$AD$2:$AD$2001,\"<>Y\")*N(INDEX(정산항목!$D$2:$D$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),IF(INDEX(정산항목!$C$2:$C$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"자동-단가*숙박일수\",ROUND(SUMIFS(예약!$I$2:$I$2001,예약!$B$2:$B$2001,$B$1,예약!$C$2:$C$2001,$D$1&\"\",예약!$G$2:$G$2001,\">=\"&$H$1,예약!$G$2:$G$2001,\"<=\"&$I$1,예약!$U$2:$U$2001,\"Y\",예약!$AD$2:$AD$2001,\"<>Y\")*N(INDEX(정산항목!$D$2:$D$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0),ROUND(SUMIFS(정산입력!$I$2:$I$2001,정산입력!$K$2:$K$2001,TEXT($H$1,\"yyyy-mm\"),정산입력!$B$2:$B$2001,$B$1,정산입력!$C$2:$C$2001,$D$1&\"\",정산입력!$E$2:$E$2001,INDEX(정산항목!$A$2:$A$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0)))*IF(INDEX(정산항목!$E$2:$E$61,MATCH(\"C\"&(ROW()-24),정산항목!$I$2:$I$61,0))=\"Y\",1.1,1),0))))))),\"\"),0))", "K1": "=IFERROR(INDEX(객실!$V$2:$V$301,MATCH(1,INDEX((객실!$B$2:$B$301=$B$1)*(객실!$C$2:$C$301=$D$1&\"\"),0),0))&\"\",\"\")", "K2": "=TRIM(LEFT(SUBSTITUTE($K$1,\",\",REPT(\" \",100)),100))", "L2": "=TRIM(MID(SUBSTITUTE($K$1,\",\",REPT(\" \",100)),101,100))", "M2": "=TRIM(MID(SUBSTITUTE($K$1,\",\",REPT(\" \",100)),201,100))"};
@@ -5182,6 +5186,36 @@ function goneSweep_() {
   if (n) codeLog_('자동', '', '', '달력에서 사라진 예약 자동 취소 ' + n + '건: ' + list.map(function (x) { return x.h + ' ' + x.room + ' ' + x.ci + ' ' + x.name; }).join(' / '));
   return n;
 }
+// 달력연결 '본인달력 (Y)'인 에어비앤비 달력에 들어 있는 예약을 본인계정으로 맞춥니다 (codeTick, 1시간).
+// 2026-12-19 써밋베이 705호 유진 김: 메일이 달력보다 먼저 예약을 등록하면 본인계정 체크 없이 판매·입금이 일반 매출로 들어갔습니다.
+// 달력 확인(syncAirbnb_)은 체크만 하고 금액은 옮기지 않으므로, 여기서 예약코드로 달력과 맞춰 체크와 금액을 함께 고칩니다.
+// 지난달 이전 입실 예약은 이미 정산했을 수 있어 건드리지 않습니다.
+function ownCalSweep_() {
+  var ss = SpreadsheetApp.getActive(), cal = ss.getSheetByName('달력연결'), rv = ss.getSheetByName('예약');
+  if (!cal || !rv || cal.getLastRow() < 2 || rv.getLastRow() < 2 || rv.getMaxColumns() < 42) return 0;
+  var reqs = cal.getRange(2, 1, cal.getLastRow() - 1, 8).getValues().filter(function (l) {
+    return String(l[7]).trim().toUpperCase() === 'Y' && String(l[3]).trim() && l[4] !== 'N';
+  }).map(function (l) { return { url: String(l[3]).trim(), muteHttpExceptions: true, followRedirects: true }; });
+  if (!reqs.length) return 0;
+  var codes = {};
+  UrlFetchApp.fetchAll(reqs).forEach(function (r) {
+    if (r.getResponseCode() !== 200) return;
+    parseIcs_(r.getContentText()).forEach(function (e) { if (e.code) codes[e.code.toUpperCase()] = 1; });
+  });
+  if (!Object.keys(codes).length) return 0;
+  var from = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM') + '-01', items = [], names = [];
+  rv.getRange(2, 1, rv.getLastRow() - 1, 42).getValues().forEach(function (a, k) {
+    if (!a[27] || !codes[String(a[27]).trim().toUpperCase()] || a[23] || !abnbRow_(a) || fmt_(a[6]) < from) return;
+    var o = ownVals_(a);
+    if (!Object.keys(o).length) return;
+    items.push({ r: k + 2, v: o });
+    names.push(a[1] + ' ' + a[2] + ' ' + fmt_(a[6]) + ' ' + a[3]);
+  });
+  if (!items.length) return 0;
+  saveRowsQ_('예약', items);
+  codeLog_('자동', '', '', '본인달력 예약을 본인계정으로 ' + items.length + '건: ' + names.join(' / '));
+  return items.length;
+}
 function goneHoldWarn_(list) {
   var p = PropertiesService.getScriptProperties(), sig = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd') + '|' + list.length;
   if (p.getProperty('GONE_HOLD_') === sig) return;   // 한 시간마다 돌므로 하루 한 번만
@@ -5327,7 +5361,7 @@ function mailCtx_() {
   if (!MAILBASE_) {
     var ss = SpreadsheetApp.getActive();
     var lst = {}, cal = ss.getSheetByName('달력연결');
-    if (cal && cal.getLastRow() > 1) cal.getRange(2, 1, cal.getLastRow() - 1, 5).getValues().forEach(function (x) { var mm = String(x[3] || '').match(/\/ical\/(\d+)/); if (mm && x[0] && x[1] !== '') lst[mm[1]] = { hotel: String(x[0]), room: String(x[1]) }; });
+    if (cal && cal.getLastRow() > 1) cal.getRange(2, 1, cal.getLastRow() - 1, 8).getValues().forEach(function (x) { var mm = String(x[3] || '').match(/\/ical\/(\d+)/); if (mm && x[0] && x[1] !== '') lst[mm[1]] = { hotel: String(x[0]), room: String(x[1]), own: String(x[7]).trim().toUpperCase() === 'Y' }; });
     var rooms = ss.getSheetByName('객실').getDataRange().getValues().slice(1);
     var rate = 0.1705; ss.getSheetByName('플랫폼').getDataRange().getValues().forEach(function (x) { if (x[0] === 'ABNB' && x[1] !== '') rate = Number(x[1]) > 1 ? Number(x[1]) / 100 : Number(x[1]); });
     MAILBASE_ = { lst: lst, rooms: rooms, abnbRate: rate };
@@ -5382,13 +5416,14 @@ function mailAbnb_(subj, txt, when, ctx) {
   var lid = (txt.match(/\/rooms\/(\d{6,})/) || txt.match(/listings\/(\d{6,})/) || [])[1], loc = lid ? ctx.lst[lid] : null;
   var title = ((txt.match(/\n([^\n]*\[호텔[^\n]*)\n/) || [])[1] || '').trim();
   var item = { plat: 'ABNB', name: name, ci: dates[0] || '', co: dates[1] || '', ppl: ppl, code: code, payout: pay || undefined, note: title, hotel: loc ? loc.hotel : '', room: loc ? loc.room : '', src: 'mail' };
+  if (loc && loc.own) item.own = true;   // 본인달력 리스팅 → '확인 필요' 카드로 넣어도 본인계정
   if (!code || dates.length < 2) return { kind: 'ABNB 확정', result: '확인 필요', name: name, item: item, note: '예약코드·날짜를 못 읽음' };
   var row = mailFind_(ctx, function (v) { return String(v[27] || '').toUpperCase() === code; });
   if (!row && loc) row = mailFind_(ctx, function (v) { return !v[23] && String(v[1]) === loc.hotel && String(v[2]) === loc.room && mailYmd_(v[6]) === dates[0] && !v[27]; });
   var own = function (h, r) { return ctx.rooms.some(function (x) { return String(x[1]) === h && String(x[2]) === String(r) && String(x[22] || '').trim().toUpperCase() === 'Y'; }); };
-  var money = function (h, r, vals, v) {   // v가 있으면 그 예약이 이미 본인계정(37=Y, 본인달력에서 들어온 것)인지도 봄
+  var money = function (h, r, vals, v) {   // 메일의 리스팅이 본인달력이거나, 그 예약이 이미 본인계정(37=Y)인지도 봄
     if (!pay) return;
-    if (own(h, r) || (v && String(v[36] || '').trim().toUpperCase() === 'Y')) { vals[37] = 'Y'; vals[12] = 0; vals[15] = 0; vals[42] = pay; }
+    if (own(h, r) || (loc && loc.own) || (v && String(v[36] || '').trim().toUpperCase() === 'Y')) { vals[37] = 'Y'; vals[12] = 0; vals[15] = 0; vals[42] = pay; }
     else { vals[15] = pay; vals[12] = Math.round(pay / (1 - ctx.abnbRate)); }
   };
   if (row) {   // 달력 동기화로 먼저 들어온 예약 등 → 이름·인원·금액·코드 보완 (이미 있는 이름은 유지)
@@ -6521,7 +6556,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-22.a7f04b93';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-22.9170f750';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6538,6 +6573,7 @@ function codeTick() {
   try { fxGuard_(); } catch (e) { }     // 시트가 자라 수식이 줄 끝에서 끊겼으면 다시 채움
   try { rngGuard_(); } catch (e) { }    // 다른 시트를 '몇 행까지만' 보는 수식의 끝 행을 시트 크기까지 늘림
   try { goneSweep_(); } catch (e) { codeLog_('자동', '', '', '달력 사라짐 자동 취소 실패: ' + (e && e.message || e)); }   // 달력 확인이 옛 코드로 돌아도 자동 취소는 여기서
+  try { ownCalSweep_(); } catch (e) { codeLog_('자동', '', '', '본인달력 확인 실패: ' + (e && e.message || e)); }   // 본인달력에 있는 예약 → 본인계정
   try { cwPpl_(true); } catch (e) { }   // 배정한 뒤에 예약 인원이 바뀐 앞으로의 청소를 맞춤 (수당·교체필요가 따라가게)
   try { ctTick_(); } catch (e) { }      // 밀린 주소록 넣기 — 메일 확인(5분)이 멈춰 있어도 여기서 조금씩 들어가게
 }
