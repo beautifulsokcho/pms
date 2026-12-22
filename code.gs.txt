@@ -5694,6 +5694,39 @@ function notiRetry(pin, id) {
   if (r.warn) { try { notiWarn_(it, r, +at); } catch (e) { } }   // 아직 안 되면 그 까닭으로 경고를 새로 남김
   return { ok: !r.warn, result: r.result, hotel: r.hotel || '', room: String(r.room || ''), name: it.name || '', warn: !!r.warn };
 }
+function notiTwinSaid_(r, it, md) {   // 같은 손님·같은 두 호실·같은 입실일을 이미 알렸는가 (두 호실의 순서는 상관없음). 처음이면 적어 둠
+  var a = String(r.room || ''), b = String(r.also.room), h = String(r.hotel || '');
+  var p = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), said = [];
+  try { said = JSON.parse(p.getProperty('TWIN_SAID') || '[]'); } catch (e) { said = []; }
+  var key = [it.ci, h, [a, b].sort().join('+'), String(it.name || '').replace(/\s/g, '')].join('|');
+  if (said.indexOf(key) >= 0) return true;
+  said = said.filter(function (k) { return String(k).slice(0, 10) >= today; }).slice(-60); said.push(key);   // 입실일이 지난 것은 지움
+  p.setProperty('TWIN_SAID', JSON.stringify(said));
+  // 이 기록이 생기기 전에 문자함으로 알린 것 (그때는 이름이 가려져 있었을 수 있음)
+  var ib = inboxSheet_(), lr = ib.getLastRow(); if (lr < 2) return false;
+  return ib.getRange(Math.max(2, lr - 499), 1, Math.min(lr - 1, 500), 10).getValues().some(function (x) {
+    if (String(x[9]) !== '같은 손님 두 호실 확인' || String(x[5]) !== h || !resNameEq_(x[7], it.name)) return false;
+    var g = String(x[6]), t = String(x[4]);
+    return t.indexOf('호 · ' + md + '~') >= 0 && ((g === a && t.indexOf('같은 날 ' + b + '호') >= 0) || (g === b && t.indexOf('같은 날 ' + a + '호') >= 0));
+  });
+}
+// 자세한 알림이 끝내 안 와서 이름·예약번호를 사람이 채운 예약도 견줍니다 (한 시간마다, codeTick).
+// 요약 알림의 셋 중 하나는 자세한 알림이 따라오지 않았습니다(2026-12-22 확인: 87건 중 29건) — 알림만 기다리면
+// 1506·1509호 김환희처럼 진짜 같은 손님인 예약을 놓칩니다.
+function twinSweep_() {
+  var rv = SpreadsheetApp.getActive().getSheetByName('예약'), lr = rv ? rv.getLastRow() : 1; if (!rv || lr < 2) return 0;
+  var w = rv.getRange(1, 1, lr, Math.min(rv.getMaxColumns(), 51)).getValues(), now = new Date(), n = 0;
+  var today = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd'), from = Utilities.formatDate(new Date(+now - 7 * 864e5), tz_(), 'yyyy-MM-dd');
+  for (var i = 1; i < w.length; i++) {
+    var v = w[i], note = String(v[21] || '');
+    if (v[23] || note.indexOf('알림 자동등록 (요약') < 0 || mailYmd_(v[5]) < from || mailYmd_(v[6]) < today) continue;
+    var it = { kind: 'new', plat: String(v[10] || ''), resNo: resNoCol_(v) || (note.match(/예약번호\s*(\d{10,})/) || [])[1] || '', name: String(v[3] || '').trim(), tel: String(v[4] || ''),
+      sale: Number(v[11]) || 0, ci: mailYmd_(v[6]), co: mailYmd_(v[7]), nights: Number(v[8]) || 0 };
+    var o = notiTwin_({ res: w }, it, String(v[1]), String(v[2])); if (!o) continue;
+    notiWarn_(it, notiAlso_({ result: '이름·예약번호 확인됨', hotel: String(v[1]), room: String(v[2]) }, o), +now); n++;
+  }
+  return n;
+}
 // 알림 자동등록이 안 됐을 때 문자함에 경고로 남김 — 번호 자리에 '자동등록'을 넣어 한 묶음으로 모임
 var NOTI_WARN_NUM_ = '자동등록';
 function notiWarn_(it, r, at) {
@@ -5703,6 +5736,7 @@ function notiWarn_(it, r, at) {
   var cx = it.kind === 'cancel';
   var yp = !!r.ypAsk;   // 떠나요: 우리 장부는 취소했고, 파트너센터 승인만 남음
   var al = r.also;      // 같은 손님이 같은 날 다른 호실에도 예약이 있음 (방을 옮긴 것일 수 있음)
+  if (al && notiTwinSaid_(r, it, d(it.ci))) return;   // 같은 두 호실을 이미 알렸으면 또 알리지 않음
   var lines = [(yp ? '[떠나요 환불 승인 필요] ' : al ? '[같은 손님 두 호실 확인] ' : cx ? '[취소 확인 필요] ' : '[자동등록 실패] ') + String(r.result).replace(/^자동등록 실패 · /, '')];
   lines.push(pn + ' ' + (cx ? '취소 알림' : '예약 알림') + (it.resNo ? ' · 예약번호 ' + it.resNo : ''));
   lines.push((r.hotel || it.place || '') + ' ' + (r.room || it.room || '호실 모름') + '호 · ' + d(it.ci) + '~' + d(it.co) + (it.nights ? ' (' + it.nights + '박)' : ''));
@@ -6397,6 +6431,24 @@ function notiSameAuto_(ctx, it) {
 function notiProd_(s) {   // 상품명 고르기 — 괄호 뒤·앞뒤 빈칸·띄어쓰기를 지워 '디럭스 스튜디오 코지 01'을 한 열쇠로
   return String(s == null ? '' : s).replace(/\(.*$/, '').replace(/\s+/g, '').trim();
 }
+// 같은 손님이 같은 날 다른 호실에도 살아 있는 예약이 있으면 '방을 옮긴 것'일 수 있어 알려 줍니다
+// (2026-11-27 이은빈: 2003 취소 → 2001 예약인데 알림이 다시 들어와 두 호실이 모두 살아날 뻔했습니다)
+// **이름이 온전하고 예약번호까지 들어온 뒤에만** 견줍니다 (2026-12-22 오빠). 놀은 이름을 가린 요약 알림이 먼저 와서,
+// 1206호 '김*현'(김정현)을 705호 김지현과 같은 손님으로 잘못 알렸습니다. 요약 알림 때는 넘어가고, 곧이어 오는
+// 자세한 알림이 이름·예약번호를 채울 때(손으로 채우면 twinSweep_가) 견줍니다. 상대 예약의 이름이 아직 가려져 있으면 그 예약이 채워질 때 견줍니다.
+// 떠나요 예약 알림에는 원래 예약번호가 없어 이름만 봅니다.
+function notiTwin_(ctx, it, hotel, room) {
+  var full = function (s) { s = String(s || '').replace(/\s/g, ''); return s && s.indexOf('*') < 0 ? s : ''; };
+  var nm = full(it.name); if (!nm || (it.plat !== '떠나요' && !resNoOk_(it.resNo))) return null;
+  var o = mailFind_(ctx, function (v) {
+    return !v[23] && String(v[1]) === hotel && String(v[2]) !== room && mailYmd_(v[6]) === it.ci && full(v[3]) === nm;
+  });
+  return o ? { room: String(o.v[2]), ci: mailYmd_(o.v[6]), co: mailYmd_(o.v[7]), row: o.r } : null;
+}
+function notiAlso_(r, also) {   // 결과에 '다른 호실에도 예약 있음'을 덧붙임
+  if (also) { r.result += ' · 같은 손님이 ' + also.room + '호에도 예약 있음'; r.warn = true; r.also = also; }
+  return r;
+}
 function notiReg_(ctx, it, at) {
   var no = resNoOk_(it.resNo) ? String(it.resNo).trim() : '', hasNo = function (v) { return !!no && (resNoCol_(v) === no || new RegExp('예약번호\\s*' + no + '(?!\\d)').test(String(v[21] || ''))); };   // 51열 예약번호 (옛 예약은 비고 글도 인정)
   // 가린 이름 맞추기. '*'은 아무 글자 한 자로 봅니다.
@@ -6453,7 +6505,7 @@ function notiReg_(ctx, it, at) {
     if ((it.ci && lci && lci !== it.ci) || (it.co && lco && lco !== it.co))
       return { result: '자동등록 실패 · 날짜가 다름(확인 필요)', hotel: live.v[1], room: live.v[2], warn: true,
         dup: { ci: lci, co: lco, name: String(live.v[3] || ''), plat: String(live.v[10] || ''), row: live.r, auto: /자동등록/.test(String(live.v[21] || '')) } };
-    return { result: '이미 있음', hotel: live.v[1], room: live.v[2] };
+    return notiAlso_({ result: '이미 있음', hotel: live.v[1], room: live.v[2] }, notiTwin_(ctx, it, String(live.v[1]), String(live.v[2])));
   }
   // 호실을 새로 배정하기 **전에**, 이 알림이 이미 자동등록된 그 예약인지 먼저 봅니다.
   // 놀은 짧은 요약 알림이 먼저 오고(이름 가려짐·연락처 없음) 몇 분 뒤 긴 알림이 옵니다. 둘 다 상품명만 주므로
@@ -6505,8 +6557,9 @@ function notiReg_(ctx, it, at) {
     if (Object.keys(vals).length) saveRowsQ_('예약', [{ r: same.r, v: vals }]);
     if (coBad) return { result: '자동등록 실패 · 퇴실일이 다름(확인 필요)', hotel: v[1], room: v[2], warn: true, changed: !!Object.keys(vals).length,
       dup: { ci: mailYmd_(v[6]), co: coOld, name: String(v[3] || ''), plat: String(v[10] || ''), row: same.r, auto: /자동등록/.test(String(v[21] || '')) } };
-    if (!Object.keys(vals).length) return { result: '이미 있음', hotel: v[1], room: v[2] };
-    return { result: '정보 채움', hotel: v[1], room: v[2], changed: true };
+    var twin = notiTwin_(ctx, it, String(v[1]), String(v[2]));   // 요약 알림으로 먼저 들어온 예약에 온전한 이름·예약번호가 채워지는 때 — 여기서 비로소 견줌
+    if (!Object.keys(vals).length) return notiAlso_({ result: '이미 있음', hotel: v[1], room: v[2] }, twin);
+    return notiAlso_({ result: '정보 채움', hotel: v[1], room: v[2], changed: true }, twin);
   }
   var cx = no ? mailFind_(ctx, function (v) { return v[23] && hasNo(v); }) : null;
   // 예약번호가 없는 짧은 요약 알림이라도, 같은 호텔·호실·날짜·이름의 '최근 취소된' 예약이 있으면
@@ -6528,13 +6581,7 @@ function notiReg_(ctx, it, at) {
     if (ov) return { result: '자동등록 실패 · 중복예약(객실 겹침)', hotel: pp.hotel, room: it.room, warn: true,
       dup: { ci: mailYmd_(ov.v[6]), co: mailYmd_(ov.v[7]), name: String(ov.v[3] || ''), plat: String(ov.v[10] || ''), row: ov.r, auto: /자동등록/.test(String(ov.v[21] || '')) } };
   }
-  // 같은 손님이 같은 날 다른 호실에도 살아 있는 예약이 있으면 '방을 옮긴 것'일 수 있어 알려 줍니다
-  // (2026-11-27 이은빈: 2003 취소 → 2001 예약인데 알림이 다시 들어와 두 호실이 모두 살아날 뻔했습니다)
-  var alsoRow = String(it.name || '').trim() ? mailFind_(ctx, function (v) {
-    if (v[23] || String(v[1]) !== pp.hotel || String(v[2]) === it.room) return false;
-    if (mailYmd_(v[6]) !== it.ci) return false;
-    var a0 = String(v[3] || '').trim(); return !!a0 && nameEq(a0, it.name);
-  }) : null;
+  var also = notiTwin_(ctx, it, pp.hotel, it.room);
   var pn = pp.plat === '놀호텔' ? '놀호텔' : pp.plat === '떠나요' ? '떠나요' : '놀';
   var note = [it.plat === '떠나요' ? String(it.roomName || '').trim() : String(it.roomName || '').replace(/\(.*$/, '').trim(), it.way,
     it.brief ? '알림 자동등록 (요약 · 이름·연락처 확인)' : '알림 자동등록'].filter(String).join(' / ');
@@ -6542,13 +6589,11 @@ function notiReg_(ctx, it, at) {
   if (blkNeed_(pp.hotel, it.ci)) nv[52] = '확인필요';   // 다른 플랫폼 방막기 확인 (지난 예약·안 쓰는 호텔은 빼고)
   if (it.tel) nv[5] = it.tel;
   if (it.sale) nv[12] = it.sale;
-  var also = alsoRow ? { room: String(alsoRow.v[2]), ci: mailYmd_(alsoRow.v[6]), co: mailYmd_(alsoRow.v[7]), row: alsoRow.r } : null;
   if (cx) { nv[1] = cx.v[0]; nv[24] = ''; nv[22] = note + ' / 취소 되돌림 ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); saveRowsQ_('예약', [{ r: cx.r, v: nv }]);
-    return { result: '취소 되돌림' + (also ? ' · 같은 손님이 ' + also.room + '호에도 예약 있음' : ''), hotel: pp.hotel, room: it.room, changed: true, warn: !!also, also: also }; }
+    return notiAlso_({ result: '취소 되돌림', hotel: pp.hotel, room: it.room, changed: true }, also); }
   nv[1] = mailNewId_();
   saveRowsQ_('예약', [{ r: null, v: nv }]);
-  return { result: '등록함' + (it.rtWhy ? ' · ' + it.rtWhy : '') + (also ? ' · 같은 손님이 ' + also.room + '호에도 예약 있음' : ''),
-    hotel: pp.hotel, room: it.room, changed: true, warn: !!also, also: also };
+  return notiAlso_({ result: '등록함' + (it.rtWhy ? ' · ' + it.rtWhy : ''), hotel: pp.hotel, room: it.room, changed: true }, also);
 }
 
 // ── 서버 코드 자동 업데이트 (깃허브 → Apps Script) ──────────────────────────
@@ -6556,7 +6601,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-22.9170f750';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-22.6d245cc4';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6575,6 +6620,7 @@ function codeTick() {
   try { goneSweep_(); } catch (e) { codeLog_('자동', '', '', '달력 사라짐 자동 취소 실패: ' + (e && e.message || e)); }   // 달력 확인이 옛 코드로 돌아도 자동 취소는 여기서
   try { ownCalSweep_(); } catch (e) { codeLog_('자동', '', '', '본인달력 확인 실패: ' + (e && e.message || e)); }   // 본인달력에 있는 예약 → 본인계정
   try { cwPpl_(true); } catch (e) { }   // 배정한 뒤에 예약 인원이 바뀐 앞으로의 청소를 맞춤 (수당·교체필요가 따라가게)
+  try { twinSweep_(); } catch (e) { codeLog_('자동', '', '', '같은 손님 두 호실 확인 실패: ' + (e && e.message || e)); }   // 이름·예약번호를 손으로 채운 예약
   try { ctTick_(); } catch (e) { }      // 밀린 주소록 넣기 — 메일 확인(5분)이 멈춰 있어도 여기서 조금씩 들어가게
 }
 // 메일 확인(mailTick) 트리거가 없어지거나 주기가 다르면 다시 겁니다.
