@@ -3040,6 +3040,7 @@ function smsAuto_(rows) {   // 새 예약 저장 직후: 기준 '예약 즉시' 
         }
         var ndue = smsNowDue_(t, v);                     // 시각 칸이 있으면 그 시각까지 미룸 (smsDayScan_이 뒤에 보냄)
         if (ndue && new Date() < ndue) return;
+        if (confLate_(v, k, new Date())) return;
         try { smsDo_(sh, r, k, false, sent); } catch (e) { }
       });
     } catch (e) { }
@@ -3184,11 +3185,21 @@ function smsDayScan_() {
         if (k === SMS_ASK_KIND_ && smsSameDayWhy_(v, rows) !== '') return;
         var due = smsNowDue_(t, v); if (!due || now < due) return;
         if (now - due > (t.late > 0 ? t.late * 60000 : 24 * 3600000)) return;   // 「늦으면 안 보냄(분)」
+        if (confLate_(v, k, now)) return;
         try { smsDo_(sh, i + 2, k, false, sent); n++; } catch (e) { }
       });
     } catch (e) { }
   });
   return n;
+}
+// 입실일 당일 낮 12시가 지났으면 「예약확인」은 보내지 않고 이용안내만 보냅니다 (사용자 규칙).
+// 2026-12-24 써밋베이 1423호: 당일 21:37에 **손으로** 등록 → 이용안내를 보낸 뒤 21:52에 예약확인이 또 나갔습니다.
+// 전에는 '자동등록' 예약(당일예약 문구가 맡는 것)만 막혀, 손입력·겹침 예약에는 확정 문자가 그대로 나갔습니다.
+// 이용안내 문구가 없는 호텔·플랫폼이면 손님이 아무것도 못 받으므로 막지 않습니다.
+function confLate_(v, kind, now) {
+  if (!/예약\s*확[인정]/.test(kind)) return false;
+  if (fmt_(v[6], false) !== Utilities.formatDate(now, tz_(), 'yyyy-MM-dd') || Utilities.formatDate(now, tz_(), 'HH:mm') < '12:00') return false;
+  return smsTemplates_().some(function (t) { return t.base === '입실일' && t.time && !t.sdOff && smsMatch_(t, v) >= 0; });
 }
 function smsDelay_() {
   var c = smsCfg_(); if (!c.on || !smsReady_(c)) return 0;
@@ -3213,6 +3224,7 @@ function smsDelay_() {
         if (sent[key + '|' + k]) return;
         var t = smsPick_(k, v, list); if (!t) return;
         var due = smsDueReg_(t, v); if (!due || now < due) return;
+        if (confLate_(v, k, now)) return;       // 입실 당일 낮 12시가 지나면 확정 문자는 보내지 않음
         try { smsDo_(sh, i + 2, k, false, sent); n++; } catch (e) { }
       });
     } catch (e) { }
@@ -3236,6 +3248,7 @@ function regWait_(v, sent, now) {
     if (sent[key + '|' + k]) return;                              // 이미 나갔으면 기다릴 것이 없다
     var t = smsPick_(k, v, list); if (!t) return;
     var due = smsDueReg_(t, v); if (!due || now >= due) return;    // 보낼 시각이 지났는데 안 나간 것은 기다리지 않는다 (영원히 막히지 않게)
+    if (confLate_(v, k, due)) return;                              // 낮 12시가 지나 안 나갈 확정 문자는 기다리지 않는다
     if (due - now > SMS_HOLD_MIN_ * 60000) return;                 // 너무 멀면 기다리지 않는다
     if (!best || due < best) best = due;
   });
@@ -6779,7 +6792,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-24.fd6015a3';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-24.c41f7e92';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
