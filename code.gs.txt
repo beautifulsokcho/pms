@@ -11,7 +11,7 @@ var SHEETS = {
   '객실':     { cols: 37, key: 3, edit: [2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37], dates: [15,16], texts: [3,12,33,34,37] },   // 1열 객실ID는 시트 수식(호텔 접두어+호실) · 37열 리스팅번호
   '플랫폼':   { cols: 5,  key: 1, edit: [1,2,3,4,5] },   // 4 표시순서: 예약 화면 플랫폼 목록의 차례 (작을수록 먼저)
   '청소비요율': { cols: 13, key: 1, edit: [1,2,3,4,5,6,7,8,9,12,13], texts: [2] },
-  '예약':     { cols: 54, key: 7, edit: [1,2,3,4,5,6,7,8,10,11,12,15,18,22,23,24,28,30,31,32,33,37,38,39,41,42,43,44,47,48,49,50,51,52,53,54], dates: [6,7,8,24,49], texts: [3,43,50,51,52,53,54] },
+  '예약':     { cols: 56, key: 7, edit: [1,2,3,4,5,6,7,8,10,11,12,15,18,22,23,24,28,30,31,32,33,37,38,39,41,42,43,44,47,48,49,50,51,52,53,54,55,56], dates: [6,7,8,24,49], texts: [3,43,50,51,52,53,54,55,56] },
   '달력연결': { cols: 8,  key: 4, edit: [1,2,3,4,5,8], texts: [2] },
   '수건규칙': { cols: 9,  key: 1, edit: [1,2,3,4,5,6,7,8,9] },
   '정산항목': { cols: 10, key: 1, edit: [1,2,3,4,5,6,7,8,10] },
@@ -24,6 +24,7 @@ var SHEETS = {
   '수당입력': { cols: 9,  key: 3, edit: [1,2,3,4,5,6,8,9], dates: [8], months: [1] },
   '문자':     { cols: 12, key: 8, edit: [1,2,3,4,5,6,7,8,9,10,11,12], texts: [7] },
   '객실타입': { cols: 8, key: 3, edit: [1,2,3,4,5,6,7,8], texts: [3] },
+  '타입이름': { cols: 5, key: 4, edit: [1,2,3,4,5], texts: [4] },   // 플랫폼마다 다르게 부르는 이름 → 우리 객실타입
   '객실메모': { cols: 6, key: 3, edit: [1,2,3,4,5,6], dates: [1], texts: [3,4,5] }   // 날짜·호텔·호실·입실메모·퇴실메모·수정시각 (예약이 없는 객실에도 메모)
 };
 
@@ -320,7 +321,7 @@ function ensureSchema_() {
   if (SCHEMA_OK_) return;
   var props = PropertiesService.getScriptProperties();
   var ver = +(props.getProperty('SCHEMA') || 1);
-  if (ver >= 105) { SCHEMA_OK_ = true; return; }
+  if (ver >= 106) { SCHEMA_OK_ = true; return; }
   var ss = SpreadsheetApp.getActive();
   if (ver < 38) {   // 이 버전 이전 DB에서만 실행 (이미 적용된 변경은 다시 하지 않음)
   if (!ss.getSheetByName('수건규칙')) {
@@ -1686,6 +1687,15 @@ function ensureSchema_() {
   if (ver < 105) {   // v105: 대행수수료는 객실 '정산항목 적용' 목록과 상관없이 계산 — 목록에 없다고 빠졌습니다 (써밋베이 1913호 '물값, 청소비')
     try { var r105 = feeAlways_(); if (r105) codeLog_('v105', '', '', r105); } catch (e) { codeLog_('v105', '', '', '실패 ' + e); }
     props.setProperty('SCHEMA', '105');
+  }
+  if (ver < 106) {   // v106: 랜덤배정 객실 — '타입이름' 시트(플랫폼마다 다른 이름), 예약 55열 '랜덤 달력' · 56열 '안내 수정 확인'
+    var rv106 = ss.getSheetByName('예약');
+    if (rv106) {
+      if (rv106.getMaxColumns() < 56) rv106.insertColumnsAfter(rv106.getMaxColumns(), 56 - rv106.getMaxColumns());
+      rv106.getRange(1, 55, 1, 2).setValues([['랜덤 달력\n(자동)', '안내 수정 확인\n(호실 배정 시 확인필요)']]);
+    }
+    typeNameInit_(ss);
+    props.setProperty('SCHEMA', '106');
   }
 }
 // ── 객실정산서 공제 항목: 대행수수료는 '정산항목 적용'(K1) 목록과 별개 ──────────────
@@ -4348,8 +4358,9 @@ function ownVals_(a) {
 function applyOwnRooms_(rv) {
   var own = ownRooms_(), lr = rv.getLastRow();
   if (lr < 2 || !Object.keys(own).length) return;
-  var v = rv.getRange(2, 1, lr - 1, Math.min(42, rv.getMaxColumns())).getValues();
+  var v = rv.getRange(2, 1, lr - 1, Math.min(55, rv.getMaxColumns())).getValues();
   v.forEach(function (a, k) {
+    if (String(a[54] || '').trim()) return;   // 랜덤배정 달력으로 판 예약은 소유주 본인계정이 아님 (804·1519 같은 전용 객실에 배정해도 매출 그대로)
     if (!a[6] || !own[a[1] + '|' + a[2]] || String(a[10] || 'ABNB') !== 'ABNB') return;   // 에어비앤비 예약만
     var o = ownVals_(a);
     Object.keys(o).forEach(function (c) { if (+c <= rv.getMaxColumns()) rv.getRange(k + 2, +c).setValue(o[c]); });
@@ -4620,6 +4631,10 @@ function saveRowsRun_(name, items, opt) {
         }
         cell.setValue(val === null || val === undefined ? '' : val);
       });
+      if (name === '예약' && it.r && it.v[3] !== undefined && allVals[r - 1]) {   // 랜덤배정 예약의 호실을 정하거나 바꿈 → 에어비앤비 안내(호실·비밀번호) 수정 확인
+        var rm56 = randMove_(allVals[r - 1], it.v[3]);
+        if (rm56) { var c55 = sh.getRange(r, 55, 1, 2); c55.setNumberFormat('@'); c55.setValues([rm56]); }
+      }
       // 연락처가 '일반 휴대폰번호'로 바뀌면 주소록에 넣을 목록에 올림 (안심번호·가린 번호는 넣지 않음)
       if (name === '예약' && it.v[5] !== undefined) {
         var nt = telKey_(it.v[5]);
@@ -4917,7 +4932,7 @@ function syncAirbnb_(back) {
   try {
     if (nl) cal.getRange(2, 6, nl, 2).setValues(status);
 
-    var last = Math.max(rv.getLastRow(), 1), vals = rv.getRange(1, 1, last, 37).getValues();
+    var last = Math.max(rv.getLastRow(), 1), vals = rv.getRange(1, 1, last, Math.min(55, Math.max(37, rv.getMaxColumns()))).getValues();
     var byCode = {}, byKey = {}, lastUsed = 1;
     for (var r = 1; r < vals.length; r++) {
       var v = vals[r]; if (v[0] || v[27]) lastUsed = Math.max(lastUsed, r + 1); if (v[6] === '' || v[6] === null) continue; lastUsed = Math.max(lastUsed, r + 1);
@@ -5002,7 +5017,7 @@ function syncAirbnb_(back) {
     var zero = [], goneNew = [], goneCx = [], goneHold = [];
     for (var q = 1; q < vals.length; q++) {
       var w = vals[q]; if (!w[27] || w[23] || !abnbRow_(w)) continue;   // 에어비앤비 예약만 — 플랫폼을 바꾼 예약은 달력과 상관없음
-      var wk = w[1] + '|' + String(w[2]).trim();
+      var wk = w[1] + '|' + (String(w[54] || '').trim() || String(w[2]).trim());   // 랜덤 달력으로 들어와 호실을 배정한 예약은 **그 랜덤 달력**으로 확인
       if (okRoom[wk] !== true || fmt_(w[6]) < today || seen[String(w[27])]) continue;
       if (!(byRoom[wk] || []).length) { if (zero.indexOf(wk) < 0) zero.push(wk); continue; }   // 0건 달력 → 보류
       var gx = { r: q + 1, h: w[1], room: String(w[2]).trim(), name: String(w[3] || ''), ci: fmt_(w[6]), co: fmt_(w[7]), code: String(w[27]) };
@@ -5027,6 +5042,7 @@ function syncAirbnb_(back) {
   try { if (goneCx.length) out.cancelled = goneCancel_(goneCx, stamp); } catch (e) { out.warn = (out.warn ? out.warn + ' / ' : '') + '자동 취소 못 함: ' + (e && e.message || e); }
   try { if (goneHold.length) goneHoldWarn_(goneHold); } catch (e) { }
   try { if (backList.length) goneBackWarn_(backList); } catch (e) { }
+  try { if (fresh && fresh.some(function (n) { return randRoom_(n.r); })) randSweep_(); } catch (e) { }   // 랜덤배정 예약 → 추천 호실 알림
   try { out.fixed = lockRun_(30000, syncFix_) || 0; } catch (e) { }   // 등록시각·방막기가 빠진 달력 예약을 스스로 고침
   try { lockRun_(30000, function () { return lnoFill_(false); }); } catch (e) { }   // 객실 리스팅번호(37열)에 빈 칸이 있으면 예약 비고에서 읽어 채움
   return out;
@@ -5172,12 +5188,13 @@ function goneSweep_() {
   var rv = SpreadsheetApp.getActive().getSheetByName('예약'), lr = rv ? rv.getLastRow() : 1;
   if (!rv || lr < 2) return 0;
   var now = new Date(), today = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd'), stamp = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm');
-  var v = rv.getRange(2, 1, lr - 1, 29).getValues(), list = [];
+  var v = rv.getRange(2, 1, lr - 1, Math.min(55, Math.max(29, rv.getMaxColumns()))).getValues(), list = [];
   v.forEach(function (w, i) {
     if (!w[27] || w[23] || String(w[28]).indexOf('취소 확인 필요') < 0) return;
     if (!abnbRow_(w)) return;   // 에어비앤비 예약만 (2026-12-19 1902 민경태: 개인예약으로 바꾼 예약이 취소됨)
     if (fmt_(w[7]) < today) return;   // 이미 끝난 예약은 손대지 않음
     if (goneAge_(w[28], now) < GONE_WAIT_MIN_) return;
+    if (String(w[54] || '').trim() && !randGone_(w)) return;   // 랜덤 달력 예약: 그 달력을 못 읽었거나 아직 있으면 취소하지 않음
     list.push({ r: i + 2, h: w[1], room: String(w[2]).trim(), name: String(w[3] || ''), ci: fmt_(w[6]), co: fmt_(w[7]), code: String(w[27]) });
   });
   if (!list.length) return 0;
@@ -5349,12 +5366,13 @@ function mailTickRun_() {
     if (r0 + log.length - 1 > lg.getMaxRows()) lg.insertRowsAfter(lg.getMaxRows(), r0 + log.length - 1 - lg.getMaxRows());
     lg.getRange(r0, 1, log.length, 10).setValues(log);
   }
+  try { if (out.some(function (x) { return x.changed && randRoom_(x.room); })) randSweep_(); } catch (e) { }   // 랜덤배정 새 예약 → 추천 호실 바로 알림
   return { n: out.length, items: out, left: left };
 }
 var MAILBASE_ = null;   // 메일 처리에 쓰는 '잘 바뀌지 않는 것'들 — 한 실행 동안 다시 읽지 않습니다
 function mailResRead_() {
   var rv = SpreadsheetApp.getActive().getSheetByName('예약'), last = Math.max(rv.getLastRow(), 1);
-  return rv.getRange(1, 1, last, Math.min(rv.getMaxColumns(), 51)).getValues();   // 51열 예약번호까지 읽음
+  return rv.getRange(1, 1, last, Math.min(rv.getMaxColumns(), 55)).getValues();   // 51열 예약번호 · 55열 랜덤 달력까지 읽음
 }
 function mailResReload_(ctx) { ctx.res = mailResRead_(); return ctx; }
 function mailCtx_() {
@@ -5414,6 +5432,7 @@ function mailAbnb_(subj, txt, when, ctx) {
   var adult = mailNum_((txt.match(/성인\s*(\d+)\s*명/) || [])[1]), kid = mailNum_((txt.match(/어린이\s*(\d+)\s*명/) || [])[1]), ppl = adult + kid || 2;
   var pay = mailNum_((txt.match(/호스트 수입\s*₩\s*([\d,]+)/) || [])[1]);
   var lid = (txt.match(/\/rooms\/(\d{6,})/) || txt.match(/listings\/(\d{6,})/) || [])[1], loc = lid ? ctx.lst[lid] : null;
+  if (!loc && code) loc = calByCode_(code);   // 새 달력 주소(/ical/t/…)에는 숙소 번호가 없어 예약코드로 어느 달력인지 찾음
   var title = ((txt.match(/\n([^\n]*\[호텔[^\n]*)\n/) || [])[1] || '').trim();
   var item = { plat: 'ABNB', name: name, ci: dates[0] || '', co: dates[1] || '', ppl: ppl, code: code, payout: pay || undefined, note: title, hotel: loc ? loc.hotel : '', room: loc ? loc.room : '', src: 'mail' };
   if (loc && loc.own) item.own = true;   // 본인달력 리스팅 → '확인 필요' 카드로 넣어도 본인계정
@@ -5423,7 +5442,7 @@ function mailAbnb_(subj, txt, when, ctx) {
   var own = function (h, r) { return ctx.rooms.some(function (x) { return String(x[1]) === h && String(x[2]) === String(r) && String(x[22] || '').trim().toUpperCase() === 'Y'; }); };
   var money = function (h, r, vals, v) {   // 메일의 리스팅이 본인달력이거나, 그 예약이 이미 본인계정(37=Y)인지도 봄
     if (!pay) return;
-    if (own(h, r) || (loc && loc.own) || (v && String(v[36] || '').trim().toUpperCase() === 'Y')) { vals[37] = 'Y'; vals[12] = 0; vals[15] = 0; vals[42] = pay; }
+    if ((own(h, r) && !(v && String(v[54] || '').trim())) || (loc && loc.own) || (v && String(v[36] || '').trim().toUpperCase() === 'Y')) { vals[37] = 'Y'; vals[12] = 0; vals[15] = 0; vals[42] = pay; }
     else { vals[15] = pay; vals[12] = Math.round(pay / (1 - ctx.abnbRate)); }
   };
   if (row) {   // 달력 동기화로 먼저 들어온 예약 등 → 이름·인원·금액·코드 보완 (이미 있는 이름은 유지)
@@ -5784,7 +5803,7 @@ function roomChk_(from, to) {
   vals.forEach(function (v) {
     var ci = fmt_(v[6], false);
     if (v[23] || !ci || ci < from || ci > to) return;                 // 취소됐거나 기간 밖이면 건너뜀
-    var hotel = String(v[1] || '').trim(), want = String(v[2] == null ? '' : v[2]).trim(); if (!want) return;
+    var hotel = String(v[1] || '').trim(), want = String(v[2] == null ? '' : v[2]).trim(); if (!want || randRoom_(want)) return;
     var got = noteRooms_(v[21], sets[hotel]); if (!got.length || got.indexOf(want) >= 0) return;
     var mark = '호실확인:' + String(v[0] || (hotel + want + ci));
     if (seen[mark]) return;
@@ -5836,7 +5855,7 @@ function blockOk(cred, r) {
   if (!(row > 1) || !sh) throw new Error('예약을 찾지 못했습니다.');
   if (cred && cred.cln) throw new Error('권한이 없습니다.');
   checkPin_(cred);
-  var col = String(arguments[2] || '') === 'open' ? 53 : 52;   // 'open'이면 방풀기 확인, 아니면 방막기 확인
+  var col = { open: 53, rand: 56 }[String(arguments[2] || '')] || 52;   // 'open' 방풀기 확인 · 'rand' 랜덤배정 안내 수정 확인 · 그 밖은 방막기 확인
   var v = sh.getRange(row, 1, 1, Math.max(52, col)).getValues()[0];
   if (!v[6]) throw new Error('예약을 찾지 못했습니다.');
   if (CTX_.role === 'owner') {
@@ -6388,10 +6407,169 @@ function rtProdRoom_(hotel, name) {   // 놀 상품명 안에 '코지 01'처럼 
 }
 function rtTypeOf_(hotel, room) { return rtRows_().filter(function (x) { return x.hotel === hotel && x.room === String(room); })[0] || null; }
 function rtSell_(x, plat) { return plat === '놀' ? x.nol !== 'N' : plat === '놀호텔' ? x.nolh !== 'N' : true; }
-function rtFree_(ctx, hotel, type, ci, co, plat) {   // 그 기간에 비는 같은 타입 객실 — 관리자 직접 운영 객실 먼저, 그다음 배정순서
-  return rtRows_().filter(function (x) { return x.hotel === hotel && x.type === type && rtSell_(x, plat); })
-    .sort(function (a, b) { return (admRoom_(hotel, b.room) ? 1 : 0) - (admRoom_(hotel, a.room) ? 1 : 0) || a.ord - b.ord; })
+// 배정 추천 순서 (2026-12-24 오빠): ① 관리자 직접 운영 객실 ② 대행수수료율 높은 객실 ③ (같으면) 소유주 본인계정 전용 객실은 뒤로 ④ 배정순서.
+// 화면 rtSort와 같은 규칙입니다.
+function rtSort_(list) {
+  var ob = {}, hf = {}, pct = function (x) { var n = Number(String(x == null ? '' : x).replace('%', '')) || 0; return n > 0 && n < 1 ? n * 100 : n; };
+  svals_('객실', 31).forEach(function (x) { ob[x[1] + '|' + String(x[2]).trim()] = x; });
+  svals_('호텔', 7).forEach(function (x) { hf[x[1]] = pct(x[6]); });
+  var yes = function (x) { return String(x == null ? '' : x).trim().toUpperCase() === 'Y'; };
+  list.forEach(function (x) {
+    var o = ob[x.hotel + '|' + x.room] || [];
+    x.adm = yes(o[30]); x.own = yes(o[22]); x.off = String(o[13] || '').trim().toUpperCase() === 'N';
+    x.fee = o[17] === '' || o[17] === undefined || o[17] === null ? (hf[x.hotel] || 0) : pct(o[17]);
+  });
+  return list.filter(function (x) { return !x.off; }).sort(function (a, b) {
+    return (b.adm ? 1 : 0) - (a.adm ? 1 : 0) || b.fee - a.fee || (a.own ? 1 : 0) - (b.own ? 1 : 0) || a.ord - b.ord; });
+}
+function rtFree_(ctx, hotel, type, ci, co, plat) {   // 그 기간에 비는 같은 타입 객실 — 추천 순서대로
+  return rtSort_(rtRows_().filter(function (x) { return x.hotel === hotel && x.type === type && rtSell_(x, plat); }))
     .filter(function (x) { return !mailOverlap_(ctx, hotel, x.room, ci, co); });
+}
+// ── 타입이름: 플랫폼마다 다르게 부르는 이름 → 우리 객실타입 ('1.5룸 랜덤' · '하프오션뷰' · '전면뷰' …)
+// 시트 한 줄 = 호텔 · 객실타입 · 플랫폼(빈칸 = 전체) · 부르는 이름. 상품명 안에 그 이름이 들어 있으면 그 타입입니다(긴 이름 먼저).
+function typeNameInit_(ss) {
+  var sh = ss.getSheetByName('타입이름');
+  if (!sh) {
+    sh = ss.insertSheet('타입이름');
+    sh.getRange(1, 1, 1, 5).setValues([['호텔', '객실타입', '플랫폼\n(빈칸=전체)', '부르는 이름', '비고']]).setFontWeight('bold');
+    sh.setFrozenRows(1); sh.getRange('D:D').setNumberFormat('@');
+  }
+  if (sh.getLastRow() > 1) return;
+  var h = '써밋베이', G = '그랜드 스튜디오 오션뷰 1.5룸', P = '파노라마오션뷰 디럭스 스튜디오', C = '디럭스 스튜디오 코지';
+  var add = [[h, G, 'ABNB', '1.5룸 랜덤', '랜덤배정 달력'], [h, P, 'ABNB', '전면뷰 랜덤', '랜덤배정 달력'],
+    [h, G, '', '1.5룸', ''], [h, G, '', '하프오션뷰', ''], [h, P, '', '파노라마', ''], [h, P, '', '전면뷰', ''], [h, P, '', '전면 동해', ''], [h, C, '', '코지', '']];
+  sh.getRange(2, 1, add.length, 5).setValues(add);
+}
+function typeKey_(s) { return String(s == null ? '' : s).toLowerCase().replace(/[\s·\-_,]/g, ''); }
+function typeByName_(hotel, name, plat) {   // 부르는 이름 → 객실타입 ('' = 모름). 화면 typeByName과 같은 규칙
+  var t = typeKey_(name); if (!t) return '';
+  var best = '', bs = 0;
+  var hit = function (type, alias, pl) {
+    var k = typeKey_(alias); if (!k || t.indexOf(k) < 0) return;
+    var sc = k.length + (pl ? 1000 : 0); if (sc > bs) { bs = sc; best = type; }   // 그 플랫폼에만 쓰는 이름이 먼저, 그다음 긴 이름
+  };
+  svals_('타입이름', 5).forEach(function (x) {
+    var pl = String(x[2] || '').trim();
+    if (String(x[0]) === hotel && x[1] && (!pl || pl === plat)) hit(String(x[1]), x[3], pl);
+  });
+  rtRows_().forEach(function (x) { if (x.hotel === hotel && x.type) hit(x.type, x.type, ''); });
+  return best;
+}
+// ── 랜덤배정 객실 ('1.5룸 랜덤 3' · '전면뷰 랜덤 1') ────────────────────────────
+// 에어비앤비 숙소 하나를 같은 타입의 여러 호실로 파는 달력입니다. 달력마다 번호를 붙여 한 호실처럼 둡니다 —
+// 모두 '1.5룸 랜덤'으로 하면 달력 확인(byKey: 호텔·호실·입실일)이 같은 날 입실하는 두 손님을 한 예약으로 합치고,
+// 배정한 뒤 어느 숙소의 안내를 고쳐야 하는지도 알 수 없습니다.
+// 예약이 들어오면 호실이 '1.5룸 랜덤 3'인 채로 등록되고, 추천 호실을 알립니다(randSweep_). 사람이 실제 호실로 바꿔 저장하면
+// 55열에 어느 랜덤 달력이었는지, 56열에 '확인필요'를 적습니다(randMove_) → 화면·브리핑이 「안내 수정」을 확인할 때까지 알립니다.
+function randRoom_(rm) { return /랜덤/.test(String(rm == null ? '' : rm)); }
+function randMove_(row, to) {   // 저장 전 줄 + 새 호실 → [55열, 56열] (바꿀 것이 없으면 null)
+  var was = String(row[2] == null ? '' : row[2]).trim(), now = String(to == null ? '' : to).trim();
+  var org = String(row[54] || '').trim() || (randRoom_(was) ? was : '');
+  if (!org || !now || now === was) return null;
+  return [org, randRoom_(now) ? '' : '확인필요'];
+}
+var CALNOID_ = null;
+function calNoId_() {   // 주소에 숙소 번호가 없는 달력(/ical/t/…)과 랜덤배정 달력 — 한 실행에 한 번만 받음
+  if (CALNOID_) return CALNOID_;
+  var cal = SpreadsheetApp.getActive().getSheetByName('달력연결'), out = [];
+  if (!cal || cal.getLastRow() < 2) return (CALNOID_ = out);
+  cal.getRange(2, 1, cal.getLastRow() - 1, 8).getValues().forEach(function (l) {
+    var url = String(l[3]).trim(), room = String(l[1]).trim();
+    if (!l[0] || !room || !url || l[4] === 'N' || (!randRoom_(room) && /\/ical\/\d+/.test(url))) return;
+    out.push({ hotel: String(l[0]), room: room, own: String(l[7]).trim().toUpperCase() === 'Y', url: url, ok: false, n: 0, codes: {} });
+  });
+  if (out.length) UrlFetchApp.fetchAll(out.map(function (c) { return { url: c.url, muteHttpExceptions: true, followRedirects: true }; })).forEach(function (r, i) {
+    if (r.getResponseCode() !== 200) return;
+    out[i].ok = true;
+    parseIcs_(r.getContentText()).forEach(function (e) { if (e.code) { out[i].codes[e.code.toUpperCase()] = 1; out[i].n++; } });
+  });
+  return (CALNOID_ = out);
+}
+function calByCode_(code) {
+  try { return calNoId_().filter(function (c) { return c.codes[String(code).toUpperCase()]; })[0] || null; } catch (e) { return null; }
+}
+function randGone_(w) {   // 랜덤 달력 예약이 정말 그 달력에서 사라졌나 — 못 읽었거나 0건이면 '모름'(false)
+  try {
+    var c = calNoId_().filter(function (x) { return x.hotel === String(w[1]) && x.room === String(w[54]).trim(); })[0];
+    return !!(c && c.ok && c.n && !c.codes[String(w[27]).toUpperCase()]);
+  } catch (e) { return false; }
+}
+// 랜덤배정 예약 훑기 (codeTick 1시간 · 새 예약 메일이 온 직후 · 달력 확인 직후)
+//  ① 새로 들어온 랜덤 예약 → 추천 호실을 문자함에 알림 (55열을 적어 한 번만)
+//  ② 메일·붙여넣기로 이미 실제 호실에 넣은 예약인데 랜덤 달력에서 온 것 → 55·56열을 채워 안내 수정 확인
+//  ③ 달력으로만 들어와 이름·금액이 빈 예약 → '확인 필요'로 남은 확정 메일에서 채움
+//  ④ 배정한 호실의 달력이 0건이면 달력 확인이 취소를 못 알아보므로, 랜덤 달력에서 사라졌으면 여기서 표시 (다음 차례 goneSweep_가 취소)
+function randSweep_() {
+  var cals = calNoId_().filter(function (c) { return randRoom_(c.room); });
+  var ss = SpreadsheetApp.getActive(), rv = ss.getSheetByName('예약'), lr = rv ? rv.getLastRow() : 1;
+  if (!cals.length || lr < 2) return 0;
+  ensureSchema_();
+  var now = new Date(), today = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd'), stamp = Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm');
+  var from = {}; cals.forEach(function (c) { Object.keys(c.codes).forEach(function (k) { from[k] = c.room; }); });
+  var v = rv.getRange(2, 1, lr - 1, 56).getValues(), items = [], fresh = [], moved = [], mails = null, rate = 0;
+  v.forEach(function (w, i) {
+    var code = String(w[27] || '').trim().toUpperCase(), room = String(w[2] == null ? '' : w[2]).trim();
+    if (!w[6] || w[23] || !abnbRow_(w) || mailYmd_(w[7]) < today) return;
+    var had = String(w[54] || '').trim(), org = had || (randRoom_(room) ? room : from[code] || '');
+    if (!org) return;
+    var o = {}, x = { r: i + 2, h: String(w[1]), room: room, org: org, name: String(w[3] || ''), ci: mailYmd_(w[6]), co: mailYmd_(w[7]) };
+    if (!had) {
+      o[55] = org;
+      if (randRoom_(room)) fresh.push(x);
+      else if (!String(w[55] || '').trim()) { o[56] = '확인필요'; moved.push(x); }
+    }
+    if (code && !x.name.trim()) {
+      if (!mails) { mails = randMails_(); rate = mailCtx_().abnbRate; }
+      var m = mails[code];
+      if (m && m.name) {
+        o[4] = x.name = m.name; if (m.ppl) o[10] = m.ppl;
+        if (m.payout && !(Number(w[14]) > 0) && !(Number(w[11]) > 0) && String(w[36] || '') !== 'Y') { o[15] = m.payout; o[12] = Math.round(m.payout / (1 - rate)); }
+        var nt = String(w[21] || '').replace(/\s*·?\s*이름·인원 확인/, '').trim(); if (m.note && nt.indexOf(m.note) < 0) nt = (nt ? nt + ' / ' : '') + m.note;
+        o[22] = nt;
+      }
+    }
+    if (Object.keys(o).length) items.push({ r: i + 2, v: o });
+    if (code && x.ci >= today && !randRoom_(room) && String(w[28]).indexOf('취소 확인') < 0 && randGone_([0, w[1]].concat(new Array(25), [code], new Array(26), [org]))) {
+      rv.getRange(i + 2, 29).setValue('달력에서 사라짐 · 취소 확인 필요 ' + stamp);
+      try { goneWarn_([x]); } catch (e) { }
+    }
+  });
+  if (items.length) saveRowsQ_('예약', items);
+  if (fresh.length) randInbox_(randFreshText_(fresh, v), fresh);
+  if (moved.length) randInbox_('[안내 수정 확인] 랜덤배정 예약 ' + moved.length + '건 — 에어비앤비 숙소의 안내를 배정한 호실로 고쳐 주세요\n'
+    + moved.map(function (x) { return '· ' + randLine_(x) + '\n   「' + x.org + '」 숙소 → ' + x.room + '호 · 비밀번호 ' + (doorOf_(x.h, x.room) || '(객실 정보에 없음)'); }).join('\n'), moved);
+  return fresh.length + moved.length;
+}
+function randMails_() {   // 메일처리에 남은 에어비앤비 확정 메일 { 예약코드: {name, ppl, payout, note} }
+  var sh = mailLogSheet_(), lr = sh.getLastRow(), o = {};
+  if (lr > 1) sh.getRange(2, 4, lr - 1, 6).getValues().forEach(function (x) {
+    if (x[0] !== 'ABNB 확정' || String(x[5]).charAt(0) !== '{') return;
+    try { var it = JSON.parse(x[5]); if (it && it.code) o[String(it.code).toUpperCase()] = it; } catch (e) { }
+  });
+  return o;
+}
+function randLine_(x) {
+  var d = function (s) { return (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)); };
+  return x.h + ' ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)';
+}
+function randFreshText_(fresh, v) {
+  var ctx = { res: [[]].concat(v) }, L = ['[호실 배정 필요] 랜덤배정 예약 ' + fresh.length + '건'];
+  fresh.slice().sort(function (a, b) { return a.ci < b.ci ? -1 : a.ci > b.ci ? 1 : 0; }).slice(0, 20).forEach(function (x) {
+    var type = typeByName_(x.h, x.org, 'ABNB'), free = type ? rtFree_(ctx, x.h, type, x.ci, x.co, 'ABNB') : [];
+    L.push('· ' + randLine_(x) + ' · ' + x.org);
+    L.push('   추천: ' + (free.length ? free.slice(0, 3).map(function (f) { return f.room + '호(' + (f.adm ? '직접운영' : '수수료 ' + f.fee + '%') + ')'; }).join(' → ')
+      : type ? '⚠ ' + type + ' 빈 방 없음' : '타입을 모름 — 관리 → 타입이름에 「' + x.org + '」 추가'));
+    if (free.length) { var t = new Array(24).fill(''); t[1] = x.h; t[2] = free[0].room; t[6] = x.ci; t[7] = x.co; ctx.res.push(t); }   // 같은 날 두 건에 같은 방을 추천하지 않게
+  });
+  if (fresh.length > 20) L.push('… 그 밖 ' + (fresh.length - 20) + '건');
+  L.push('→ 새 예약 화면 [🎲 랜덤배정]에서 호실을 골라 주세요.');
+  return L.join('\n');
+}
+function randInbox_(txt, list) {
+  var one = list.length === 1 ? list[0] : null;
+  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    '알림', '랜덤배정', txt, one ? one.h : '', one ? one.room : '', one ? one.name : '', '', '랜덤배정']);
 }
 // 가린 이름 맞추기 — 저장 단계의 중복 막기(saveRowsRun_)와 알림 자동등록(notiReg_)이 같은 규칙을 씁니다
 function resNameEq_(a0, b0) {
@@ -6601,7 +6779,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-22.6d245cc4';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-24.fd6015a3';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6617,6 +6795,7 @@ function codeTick() {
   try { tickGuard_(); } catch (e) { }   // 만실 점검·브리핑·달력 등 나머지 트리거도 함께 확인
   try { fxGuard_(); } catch (e) { }     // 시트가 자라 수식이 줄 끝에서 끊겼으면 다시 채움
   try { rngGuard_(); } catch (e) { }    // 다른 시트를 '몇 행까지만' 보는 수식의 끝 행을 시트 크기까지 늘림
+  try { randSweep_(); } catch (e) { codeLog_('자동', '', '', '랜덤배정 확인 실패: ' + (e && e.message || e)); }   // 랜덤배정 예약 → 추천 호실·안내 수정 알림
   try { goneSweep_(); } catch (e) { codeLog_('자동', '', '', '달력 사라짐 자동 취소 실패: ' + (e && e.message || e)); }   // 달력 확인이 옛 코드로 돌아도 자동 취소는 여기서
   try { ownCalSweep_(); } catch (e) { codeLog_('자동', '', '', '본인달력 확인 실패: ' + (e && e.message || e)); }   // 본인달력에 있는 예약 → 본인계정
   try { cwPpl_(true); } catch (e) { }   // 배정한 뒤에 예약 인원이 바뀐 앞으로의 청소를 맞춤 (수당·교체필요가 따라가게)
@@ -6967,16 +7146,17 @@ function rtScan_(hotel, from, to) {
   var res = svals_('예약', 24).filter(function (v) { return v[1] === hotel && v[6] && v[7] && !v[23]; })
     .map(function (v) { return { ci: mailYmd_(v[6]), co: mailYmd_(v[7]), rm: String(v[2]) }; })
     .filter(function (q) { return q.co > from && q.ci <= to; });   // 날짜 변환은 미리 한 번만 · 기간에 걸치는 예약만
+  res.forEach(function (q) { if (randRoom_(q.rm)) q.type = typeByName_(hotel, q.rm, 'ABNB'); });   // 아직 호실을 안 정한 랜덤배정 예약
   var out = [];
   types.forEach(function (t) {
     var rooms = all.filter(function (x) { return x.type === t; }).map(function (x) { return x.room; });
     var d = from, guard = 0;
     while (d <= to && guard++ < 400) {
-      var busy = {};
-      for (var i = 0; i < res.length; i++) { var q = res[i]; if (q.ci <= d && d < q.co) busy[q.rm] = 1; }
-      var free = rooms.filter(function (rm) { return !busy[rm]; });
-      if (!free.length || (rooms.length > 1 && free.length === 1))
-        out.push({ type: t, d: d, rooms: rooms.length, free: free.length, left: free.join('·'), level: free.length ? '남은 방 1개' : '빈 방 없음' });
+      var busy = {}, wait = 0;
+      for (var i = 0; i < res.length; i++) { var q = res[i]; if (q.ci <= d && d < q.co) { busy[q.rm] = 1; if (q.type === t) wait++; } }
+      var free = rooms.filter(function (rm) { return !busy[rm]; }), fn = Math.max(0, free.length - wait);   // 배정 전 랜덤 예약만큼 뺌
+      if (!fn || (rooms.length > 1 && fn === 1))
+        out.push({ type: t, d: d, rooms: rooms.length, free: fn, left: fn ? free.join('·') : '', level: fn ? '남은 방 1개' : '빈 방 없음' });
       d = notiAdd_(d, 1);
     }
   });
@@ -7252,7 +7432,7 @@ function briefData_() {
   var ss = SpreadsheetApp.getActive(), tz = tz_(), now = new Date();
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var d = { date: today, inN: 0, outN: 0, ppl: 0, towel: 0, water: 0, ins: [], memo: [],
-            cleanN: 0, prepN: 0, cleanNo: [], cleanMiss: [], blk: [], open: [], pend: 0,
+            cleanN: 0, prepN: 0, cleanNo: [], cleanMiss: [], blk: [], open: [], rand: [], randFix: [], pend: 0,
             unread: 0, warn: 0, sent: 0, full: [], settle: '', cal: [], mail: [], mailN: 0, err: [], hotels: {},
             ct: { on: false, newN: 0, allN: 0, dup: 0, safe: 0, byG: {} } };   // 구글 주소록(고객관리 그룹) 등록 현황
   var outRoom = {};
@@ -7265,7 +7445,7 @@ function briefData_() {
   // ① 예약 — 오늘 입실·퇴실 · 수건·물 · 메모(조기입실·늦은퇴실) · 방막기·방풀기 확인
   try {
     var rv = ss.getSheetByName('예약'), lr = rv ? rv.getLastRow() : 1;
-    var v = lr > 1 ? rv.getRange(2, 1, lr - 1, Math.min(54, rv.getMaxColumns())).getValues() : [];   // 54열(주소록 등록)까지
+    var v = lr > 1 ? rv.getRange(2, 1, lr - 1, Math.min(56, rv.getMaxColumns())).getValues() : [];   // 56열(랜덤배정 안내 수정 확인)까지
     v.forEach(function (x) {
       if (!x[6]) return;
       var ci = mailYmd_(x[6]), co = mailYmd_(x[7]), cx = x[23] ? mailYmd_(x[23]) : '';
@@ -7296,6 +7476,8 @@ function briefData_() {
       // 앱의 '확인했습니다' 버튼이 보이는 예약만 셉니다 (앱 needBlk·needOpen과 같은 조건).
       // 전에는 칸 글자만 봐서, 취소된 예약에 남은 방막기 '확인필요'(앱에선 버튼이 안 보임)와
       // 취소를 되돌린 예약에 남은 방풀기 '확인필요'가 아침마다 다시 떴습니다 (2026-12-20 써밋베이 1902 민경태 등 12건).
+      if (!cx && co >= today && randRoom_(x[2])) d.rand.push(x[1] + ' ' + x[2] + ' · ' + ci.slice(5) + '~' + co.slice(5) + ' ' + (String(x[3] || '').trim() || '이름 없음'));
+      if (!cx && co >= today && String(x[55] || '').indexOf('확인필요') === 0) d.randFix.push(x[1] + ' 「' + x[54] + '」 숙소 → ' + x[2] + '호 · ' + ci.slice(5) + ' 입실');
       if (!cx && String(x[51] || '').indexOf('확인필요') === 0 && ci >= today && !blkOffHotel_(x[1])) d.blk.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + ' 입실');
       if (cx && String(x[52] || '').indexOf('확인필요') === 0 && co >= today && !blkOffHotel_(x[1])) d.open.push(x[1] + ' ' + x[2] + '호 · ' + ci.slice(5) + '~' + co.slice(5) + ' 취소');
     });
@@ -7382,7 +7564,7 @@ function briefData_() {
   try { d.ct.on = ctOn_(); } catch (e) { }   // 주소록 기능을 켜 둔 상태인가 (CT_OFF=Y면 끔)
 
   // 보낼지 말지는 '처리하면 사라지는 것'만으로 셈 — 쌓여 있는 알림·만실·주소록은 보여만 줌
-  d.todo = d.cleanNo.length + d.cleanMiss.length + d.blk.length + d.open.length + d.pend
+  d.todo = d.cleanNo.length + d.cleanMiss.length + d.blk.length + d.open.length + d.rand.length + d.randFix.length + d.pend
          + d.unread + d.mailN + (d.settle ? 1 : 0) + (d.limit || []).filter(function (x) { return x.over; }).length + (d.dup || []).length + (d.cols || []).length + (d.cwp || []).length + (d.smsf || []).length + (d.gone || []).length;
   return d;
 }
@@ -7400,6 +7582,8 @@ function briefText_(d) {
   // 챙길 일 먼저
   if (d.cleanNo.length) L.push(briefLine_('■ 청소 담당자 미배정', d.cleanNo));
   if (d.cleanMiss.length) L.push(briefLine_('■ 오늘 퇴실인데 배정표에 없음', d.cleanMiss));
+  if (d.rand.length) L.push(briefLine_('■ 랜덤배정 예약 — 호실 배정 필요', d.rand));
+  if (d.randFix.length) L.push(briefLine_('■ 에어비앤비 안내(호실·비밀번호) 수정 필요', d.randFix));
   if (d.blk.length) L.push(briefLine_('■ 방막기 확인 필요', d.blk));
   if (d.open.length) L.push(briefLine_('■ 방풀기 확인 필요', d.open));
   if (d.pend) L.push('■ 호실을 못 고른 자동등록 ' + d.pend + '건 → 새 예약 [📧 메일 예약 확인]');
@@ -7462,6 +7646,7 @@ function briefText_(d) {
 function briefSubject_(d) {
   var p = [];
   if (d.cleanNo.length + d.cleanMiss.length) p.push('청소 미배정 ' + (d.cleanNo.length + d.cleanMiss.length));
+  if (d.rand.length) p.push('호실 배정 ' + d.rand.length);
   if (d.blk.length) p.push('방막기 ' + d.blk.length);
   if (d.open.length) p.push('방풀기 ' + d.open.length);
   if (d.unread) p.push('문자 ' + d.unread);
