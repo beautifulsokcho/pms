@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>객실관리 앱 내려받기 (안드로이드)</title>
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0f766e">
+<style>
+:root{--bg:#eef3f3;--surface:#fff;--ink:#17252a;--muted:#5b6f74;--line:#dbe4e5;--accent:#0f766e;--warn:#c2410c;--warn-soft:#fde8d7;--r:14px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",Roboto,sans-serif;padding:16px}
+.wrap{max-width:560px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin:8px 0 18px}
+header img{width:52px;height:52px;border-radius:12px}
+h1{font-size:21px;margin:0;line-height:1.3}
+h1 small{display:block;font-size:13px;color:var(--muted);font-weight:400;margin-top:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:0 0 12px}
+.card h2{font-size:17px;margin:0 0 4px}
+.card p{margin:0 0 10px;color:var(--muted);font-size:14.5px}
+.btn{display:block;text-align:center;padding:14px 16px;border-radius:11px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}
+.me{outline:3px solid var(--accent)}
+.warn{background:var(--warn-soft);border-color:var(--warn)}
+ol{margin:0;padding-left:20px;color:var(--muted);font-size:14.5px}ol li{margin:0 0 6px}ol b{color:var(--ink)}
+footer{color:var(--muted);font-size:13px;text-align:center;margin:18px 0 8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><img src="icon-192.png" alt=""><h1>객실관리 앱 (안드로이드)<small>쓰는 사람에 맞는 앱 하나만 받으세요</small></h1></header>
+
+  <div class="card" id="owner"><h2>🏠 소유주용</h2><p>내 객실 예약·정산만 보입니다. 아이디에 호실 번호를 넣으세요.</p><a class="btn" href="pms-owner.apk" download>소유주 앱 받기</a></div>
+  <div class="card" id="cleaner"><h2>🧹 청소담당자용</h2><p>오늘 청소 배정과 사진 올리기.</p><a class="btn" href="pms-cleaner.apk" download>청소 앱 받기</a></div>
+  <div class="card" id="manager"><h2>🏨 호텔 매니저용</h2><p>맡은 호텔의 예약·청소.</p><a class="btn" href="pms-manager.apk" download>매니저 앱 받기</a></div>
+  <div class="card" id="admin"><h2>🔑 관리자용</h2><p>전체 관리 (관리자 PIN).</p><a class="btn" href="pms-admin.apk" download>관리자 앱 받기</a></div>
+
+  <div class="card">
+    <h2>설치 방법</h2>
+    <ol>
+      <li>위 단추를 눌러 내려받습니다 (<b>크롬</b>으로 여세요. 카카오톡 안에서는 안 될 수 있습니다)</li>
+      <li>다 받으면 알림이나 <b>내 파일 → 다운로드</b>에서 파일을 누릅니다</li>
+      <li>"출처를 알 수 없는 앱" 안내가 나오면 <b>설정 → 이 출처 허용</b>을 켜고 뒤로 와서 <b>설치</b></li>
+      <li>"Play 프로텍트" 창이 뜨면 <b>세부정보 → 무시하고 설치</b></li>
+      <li>홈 화면의 <b>객실관리</b> 아이콘으로 들어가 아이디·비밀번호를 넣습니다</li>
+    </ol>
+  </div>
+  <div class="card warn">
+    <h2>⚠ 설치가 막히면 (갤럭시)</h2>
+    <p><b>설정 → 보안 및 개인정보 보호 → 자동 차단</b>이 켜져 있으면 스토어 밖 앱이 아예 설치되지 않습니다. 잠깐 끄고 설치한 뒤 다시 켜셔도 됩니다.</p>
+  </div>
+  <div class="card"><p>앱 화면은 웹과 같아서, 프로그램이 고쳐지면 앱을 다시 받지 않아도 저절로 바뀝니다.</p></div>
+  <footer>속초 객실관리</footer>
+</div>
+<script>
+// apk.html?r=owner 처럼 열면 그 역할만 강조
+var r=new URLSearchParams(location.search).get('r');var el=r&&document.getElementById(r);if(el){el.classList.add('me');el.parentNode.insertBefore(el,el.parentNode.children[1])}
+</script>
+</body>
+</html>
