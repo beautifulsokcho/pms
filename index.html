@@ -337,6 +337,7 @@ body.cw-board #v-clean .cp1,body.cw-board #v-clean .cp3,body.cw-board #cSave,bod
 #cCount .kwho{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}#cCount .kwt{font-size:13px;font-weight:700;color:var(--muted)}#cCount .kwt.red{color:#d33}#cCount .kw{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border:1px solid;border-radius:14px;font-size:14px;color:#111}#cCount .kw b{font-size:16px}
 .sheet tr.csep td{background:#fff;color:#111;font-weight:700;font-size:15px;text-align:left;border-top:3px solid var(--sepc);padding-top:8px}.sheet tr.csep.own td{background:#f6c9ee;color:#7a1f6b}.sheet tr.csep .dot{margin-right:6px}
 #cCount .k-self{background:#ece4f7;border-color:#a58bd0;color:#4a2a85}#cCount .k-own{background:#f6c9ee;border-color:#d07bc0;color:#7a1f6b}#cCount .k-clean{background:#ffd8a8;border-color:#e8a64a}#cCount .k-in{background:#dfe6fb;border-color:#8ea4e0;color:#203d96}#cCount .k-chk{background:#dff3dc;border-color:#7cc073;color:#1e6b16}#cCount .k-un{background:#ffe1df;border-color:#e57373;color:#b3261e}
+.vday{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0 8px}.vday .note{margin:0}
 .sgrid{display:grid;gap:5px;grid-template-columns:repeat(auto-fill,minmax(86px,1fr))}
 .scard{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:4px 6px;border:1px solid #c9d1d3;border-radius:6px;background:#fff;color:#111;font:inherit;font-size:11px;line-height:1.25;text-align:left;cursor:pointer;min-width:0}
 .scard .sr{font-weight:700;font-size:13px}.scard .ss{font-weight:600}.scard .si{color:#444;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -582,7 +583,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-24a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-26a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1465,26 +1466,32 @@ function renderStatus(){if(OWNER){$('#resStatus').innerHTML='';return}   // 소�
     var rooms=roomsOf(h,false,d);if(!rooms.length)rooms=roomsOf(h,true).filter(function(x){var rr=rows('객실').find(function(q){return q.v[1]===h&&String(q.v[2])===x});return !rr||String(rr.v[13]||'').toUpperCase()!=='N'});   // 관리 기간 판단이 안 되면 사용 중 객실 전체
     res.forEach(function(r){var v=r.v;if(v[R.hotel]===h&&(v[R.co]===d||v[R.ci]===d||(v[R.ci]<d&&d<v[R.co]))&&rooms.indexOf(String(v[R.room]))<0)rooms.push(String(v[R.room]))});   // 관리 기간 밖이어도 그날 예약이 있으면 표시
     rooms=rooms.slice().sort(function(a,b){var x=Number(a),y=Number(b);return sdir*((isNaN(x)?1e9:x)-(isNaN(y)?1e9:y))||String(a).localeCompare(String(b))});   // 정렬: 호실 순서/역순을 고르면 그대로, 아니면 호텔 기본(써밋베이 큰 호실부터, 마리나베이 작은 호실부터)
-    var cnt={};
+    var cnt={},vday=[],vout=0,mg=roomsOf(h,false,d);   // vday = 그날 밤 팔 수 있는 호실(당일공실)
     var cards=rooms.map(function(rm){
       var mine=res.filter(function(r){return r.v[R.hotel]===h&&String(r.v[R.room])===rm}).sort(function(a,b){return String(a.v[R.ci]).localeCompare(String(b.v[R.ci]))});
       var inn=mine.find(function(r){return r.v[R.ci]===d}),out=mine.find(function(r){return r.v[R.co]===d}),stay=mine.find(function(r){return r.v[R.ci]<d&&d<r.v[R.co]});
       if(out&&inn&&out.v[R.noClean]==='Y'&&!stay){stay=inn;inn=null;out=null}   // 연속예약은 재실로
       var st=stay?'재실':inn&&out?'퇴실→입실':inn?'당일입실':out?'퇴실':(isSelf(h,rm)?'자가':'공실');if((st==='공실'||st==='퇴실')&&isSubRoom(rm))return '';   // 대체객실은 그날 묵는 예약(입실·재실)이 있을 때만
       cnt[st]=(cnt[st]||0)+1;tot[st]=(tot[st]||0)+1;
+      // 당일공실 = 비어 있는 방 + 그날 퇴실하고 입실이 없는 방. 자가·랜덤·사용 안 함·관리 기간이 끝난 객실은 팔 수 없으니 뺌 (예약율 띠 occDays와 같은 기준)
+      var isV=(st==='공실'||st==='퇴실')&&!isSelf(h,rm)&&!isRand(rm)&&mg.indexOf(rm)>=0;
+      if(isV){vday.push('<span class="chip'+(st==='퇴실'?' hold':'')+'">'+esc(rm)+(st==='퇴실'?' 퇴실':'')+'</span>');if(st==='퇴실')vout++}
+      var hit=SFILT==='당일공실'?isV:st===SFILT;
       var nx=inn||mine.find(function(r){return r.v[R.ci]>d}),info='';
       if(stay)info='~'+md(stay.v[R.co]).replace(/\(.\)/,'')+' 퇴실';
       var nxt=nx&&nx!==stay?(nx.v[R.ci]===d?'':md(nx.v[R.ci]).replace(/\(.\)/,'')+' ')+esc(nx.v[R.ppl])+'명 '+esc(nx.v[R.n])+'박':'';
       var tr=inn||stay||nx||out;
       var cur=stay||inn||out,lab=cur?roomLab(cur.v):((lnoOn(h)&&roomLno(h,rm))?rm+'('+roomLno(h,rm)+')':rm);   // 예약 있는 칸(roomLab)과 똑같이 lnoOn을 봅니다 — 안 보면 써밋베이 공실에만 엉뚱한 번호가 붙습니다if(isSubRoom(rm)&&!/\(/.test(rm)){var orw=rows('객실').find(function(x){return x.v[1]===h&&String(x.v[2])===rm});if(orw&&orw.v[5])lab=rm+'('+orw.v[5]+')'}   // 대체객실 옆에 소유주 이름
-      if(SFILT&&st===SFILT){SFROOMS.push(rm);[inn,out,stay].forEach(function(x){if(x)SFSET[x.r]=1})}   // 아래 검색 목록도 같은 것만 보이게
-      if(SFILT&&st!==SFILT)return '';   // 상태 칩을 고르면 그 객실만
+      if(SFILT&&hit){SFROOMS.push(rm);[inn,out,stay].forEach(function(x){if(x)SFSET[x.r]=1})}   // 아래 검색 목록도 같은 것만 보이게
+      if(SFILT&&!hit)return '';   // 상태 칩을 고르면 그 객실만
       return '<button type="button" class="scard '+S2[st]+'"'+(tr?' data-r="'+tr.r+'"':'')+'><span class="sr">'+esc(lab)+'</span><span class="ss">'+st+'</span>'+
         (info?'<span class="si">'+info+'</span>':'')+'<span class="si">'+(nxt||(st==='재실'?'':'예약 없음'))+'</span></button>'}).join('');
     var nAll=rooms.filter(function(x){return !isSubRoom(x)&&!isRand(x)}).length;
     var sum=['당일입실','퇴실→입실','퇴실','재실','공실','자가'].filter(function(k){return cnt[k]}).map(function(k){
       return '<button type="button" class="sfl'+(SFILT===k?' on':'')+'" data-sf="'+esc(k)+'" aria-pressed="'+(SFILT===k)+'">'+k+' <b>'+cnt[k]+'</b></button>'}).join('');
     return '<div class="sbox"><h3>'+esc(h)+' <small><button type="button" class="sfl all'+(SFILT?'':' on')+'" data-sf="" aria-pressed="'+(!SFILT)+'"><b>'+nAll+'</b>실</button>'+sum+'</small></h3>'+
+      '<div class="vday"><button type="button" class="sfl'+(SFILT==='당일공실'?' on':'')+'" data-sf="당일공실" aria-pressed="'+(SFILT==='당일공실')+'">당일공실 <b>'+vday.length+'실</b></button>'+
+      (vday.length?'<span class="note">빈방 '+(vday.length-vout)+' + 퇴실 후 입실 없음 '+vout+'</span>'+vday.join(''):'<span class="note">'+md(d)+' 밤에 남는 방이 없습니다</span>')+'</div>'+
       '<div class="sgrid">'+(cards||'<div class="empty" style="grid-column:1/-1">'+esc(h)+'에 「'+esc(SFILT)+'」인 객실이 없습니다.</div>')+'</div></div>'}).join('');
   $('#resStatus').innerHTML='<div class="shead"><b>객실현황</b><div class="mpick"><button class="btn" type="button" data-sd="-1" aria-label="전날">‹</button><button class="btn'+(d===now?'':' pri')+'" type="button" data-sd="0">오늘 <span class="num">'+md(d)+'</span></button><button class="btn" type="button" data-sd="1" aria-label="다음날">›</button></div><input type="date" class="sdate" aria-label="날짜 고르기" value="'+d+'"><span class="note">카드를 누르면 그 예약을 엽니다 · 위 칩을 누르면 그 상태 객실만 봅니다</span></div>'+(html||'<div class="empty">객실이 없습니다.</div>');
 }
