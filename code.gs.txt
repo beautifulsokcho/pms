@@ -3834,7 +3834,7 @@ function gwDoneRun_(results) {   // 자물쇠를 쥔 채로 부름
       }
     });
     smsLogSetMany_(marks);
-    if (logs.length) { var ib = inboxSheet_(); ib.getRange(ib.getLastRow() + 1, 1, logs.length, 10).setValues(logs); }   // appendRow를 줄마다 부르면 6줄에 20초가 걸려 폰이 응답을 못 기다린다
+    inboxPut_(logs);   // appendRow를 줄마다 부르면 6줄에 20초가 걸려 폰이 응답을 못 기다린다
     return dup ? { ok: true, dup: dup } : { ok: true };
 }
 // ── 문자함: 발송 폰에 온 문자·전화를 앱이 올림(gwInbox) → '문자함' 시트. 관리자 화면에서 읽고 답장(smsReply) → 발송 폰이 보냄
@@ -3842,6 +3842,20 @@ function inboxSheet_() {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('문자함');
   if (!sh) { sh = ss.insertSheet('문자함'); sh.getRange(1, 1, 1, 10).setValues([['ID', '시각', '구분', '번호', '내용', '호텔', '호실', '고객명', '읽음', '비고']]).setFontWeight('bold'); sh.setFrozenRows(1); sh.getRange('D:D').setNumberFormat('@'); }
   return sh;
+}
+// 문자함 끝에 여러 줄을 한 번에 쓴다. 번호(D)·내용(E) 칸은 **쓰기 전에 글자 서식으로** 맞춘다 —
+// 끝에 새로 붙는 줄은 열 서식을 물려받지 못할 때가 있어 010…이 숫자로 바뀌고 앞의 0이 날아갔다.
+function inboxPut_(rows) {
+  if (!rows.length) return;
+  var sh = inboxSheet_(), r0 = sh.getLastRow() + 1, need = r0 + rows.length - 1, mx = sh.getMaxRows();
+  if (need > mx) sh.insertRowsAfter(mx, need - mx);
+  sh.getRange(r0, 4, rows.length, 2).setNumberFormat('@');
+  sh.getRange(r0, 1, rows.length, 10).setValues(rows);
+}
+// 같은 문자인지 가리는 열쇠: 받은 시각(초) + 번호 + 글 앞부분. 번호는 앞의 0을 떼고 견준다 (시트에서 0이 날아간 줄도 같은 번호로 보게)
+function inboxKey_(at, num, text) {
+  var t = at instanceof Date ? Utilities.formatDate(at, tz_(), 'yyyy-MM-dd HH:mm:ss') : String(at || '');
+  return t + '|' + String(telKey_(num) || num || '').replace(/^0+/, '') + '|' + String(text == null ? '' : text).slice(0, 60);
 }
 // 반려견 관련 글 지우기 — 소유주 화면용 ('/'·'·'로 나뉜 토막 중 반려견 이야기만 뺌)
 var PET_RE_ = /반려견|애견|강아지|댕댕이|고양이|냥이|펫\b|puppy|dog|pet\b/i;
@@ -3871,18 +3885,26 @@ function guestOf_(num) {   // 연락처가 같은 예약 중 오늘과 가장 �
 function gwInbox(token, items, dev) {
   gwAuth_(token);
   var act0 = PropertiesService.getScriptProperties().getProperty('GW_DEV'); if (act0 && String(dev || '') !== act0) return { ok: true, n: 0, standby: true };   // 대기 중인 폰의 문자·전화는 올리지 않음
+  // 폰은 응답이 늦으면 같은 문자를 다시 올립니다. 앞 요청이 아직 쓰는 중이면 겹침 검사에 안 걸려 두 줄이 되므로 한 번에 하나씩만 합니다.
+  // 자물쇠를 못 얻으면 오류로 끝냅니다 — 폰이 문자를 지우지 않고 다음에 다시 올립니다.
+  var lock = LockService.getScriptLock(), r; lock.waitLock(30000);
+  try { r = gwInboxRun_(items); SpreadsheetApp.flush(); } finally { lock.releaseLock(); }
+  var reg = 0; if (r.regs.length) { try { reg = gwSmsReg_(r.regs); } catch (e) { } }   // 예약 등록은 스스로 자물쇠를 쓰므로 밖에서
+  return { ok: true, n: r.n, reg: reg };
+}
+function gwInboxRun_(items) {   // 자물쇠를 쥔 채로 부름
   var sh = inboxSheet_(), p = PropertiesService.getScriptProperties(), fwd = telKey_(p.getProperty('GW_FWD') || ''), rows = [], blk = smsBlocks_(p), regs = [];
   var viaApp = smsCfg_().via === 'app';   // 회송은 폰 앱으로 보낼 때만 (아래)
-  var lr0 = sh.getLastRow(), seen = {}, atS = function (x) { return x instanceof Date ? Utilities.formatDate(x, tz_(), 'yyyy-MM-dd HH:mm:ss') : String(x || ''); };
-  if (lr0 > 1) sh.getRange(Math.max(2, lr0 - 79), 2, Math.min(80, lr0 - 1), 4).getValues()   // 폰이 같은 문자를 두 번 올려도 두 줄이 되지 않게
-    .forEach(function (x) { seen[atS(x[0]) + '|' + String(x[2]) + '|' + String(x[3]).slice(0, 60)] = 1; });
+  var lr0 = sh.getLastRow(), seen = {};
+  if (lr0 > 1) sh.getRange(Math.max(2, lr0 - 199), 2, Math.min(200, lr0 - 1), 4).getValues()   // 폰이 같은 문자를 두 번 올려도 두 줄이 되지 않게
+    .forEach(function (x) { seen[inboxKey_(x[0], x[2], x[3])] = 1; });
   (items || []).forEach(function (it) {
     var from = telKey_(it.from) || String(it.from || ''), g = guestOf_(from), at = it.at ? Utilities.formatDate(new Date(+it.at), tz_(), 'yyyy-MM-dd HH:mm:ss') : Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
     var kind = it.type === 'call' ? (it.missed ? '부재중 전화' : '전화 받음') : '받음';
     if (fwd && from === fwd) return;   // 대표님 주 폰에서 온 것은 올리지 않음 (전달 문자에 답하는 경우 등)
     if (!inboxKeep_(it, g, p)) return;   // 손님·예약 관련 아닌 문자는 저장·전달 안 함
     if (blk.indexOf(from) >= 0) return;   // '이 번호 저장 안 함'으로 막은 번호
-    var dk = at + '|' + from + '|' + String(it.text || '').slice(0, 60); if (seen[dk]) return; seen[dk] = 1;
+    var dk = inboxKey_(at, from, it.text); if (seen[dk]) return; seen[dk] = 1;
     rows.push([Utilities.getUuid().slice(0, 8), at, kind, from, String(it.text || ''), g ? g.hotel : '', g ? g.room : '', g ? g.name : '', '', '']);
     var ni = it.type === 'call' ? null : notiParseSms_(it.text);
     if (ni) regs.push({ it: ni, at: it.at ? +it.at : Date.now(), from: from, text: String(it.text || '') });   // 떠나요 빅딜 예약 문자
@@ -3893,9 +3915,8 @@ function gwInbox(token, items, dev) {
       gwEnqueue_(fwd, it.type === 'call' ? head : head + ': ' + String(it.text || '').slice(0, 900), { col: 'fwd' });
     }
   });
-  if (rows.length) { sh.getRange(sh.getLastRow() + 1, 1, rows.length, 10).setValues(rows); p.setProperty('GW_LAST_IN', String(Date.now())); }
-  var reg = 0; if (regs.length) { try { reg = gwSmsReg_(regs); } catch (e) { } }
-  return { ok: true, n: rows.length, reg: reg };
+  if (rows.length) { inboxPut_(rows); p.setProperty('GW_LAST_IN', String(Date.now())); }
+  return { n: rows.length, regs: regs };
 }
 // 떠나요 빅딜 예약 문자 → 카톡 알림과 같은 길(notiReg_)로 자동등록. 기록·중복 방지는 '알림처리' 시트를 함께 씁니다.
 function gwSmsReg_(regs) {
@@ -3918,7 +3939,7 @@ function inboxRow_(to, text, note) {   // 문자함에 넣을 '보냄' 한 줄 �
   return [Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), '보냄', telKey_(to), text,
     g ? g.hotel : '', g ? g.room : '', g ? g.name : '', '', note || ''];
 }
-function inboxLog_(to, text, note) { inboxSheet_().appendRow(inboxRow_(to, text, note)); }
+function inboxLog_(to, text, note) { inboxSheet_().appendRow(inboxRow_(to, text, note)); }   // 자물쇠 없이도 부르므로 한 줄 붙이기(appendRow)를 쓴다 — 줄이 겹쳐 써지지 않게
 function smsBlocks_(p) { return String(p.getProperty('SMS_BLOCK') || '').split(',').map(telKey_).filter(String); }
 function smsBlock(pin, num, on, purge) {   // 관리자: 이 번호 문자를 문자함에 저장 안 함(on=true) / 다시 받기(false). purge면 이미 저장된 그 번호 줄도 지움
   checkPin_(pin); adminOnly_();
@@ -3958,7 +3979,11 @@ function smsInbox(pin, opt) {   // 관리자: 문자함 (최근 400줄) · opt.r
           why: l1.replace(/^\[자동등록 실패\]\s*/, ''), text: t.slice(0, 1200) };
       });
     return { unread: cv.length, warn: cv.filter(function (x) { return x[2] === '알림'; }).length, sent: cv0.length - cv.length, hold: hold, bal: bal }; }
-  var from = Math.max(2, lr - (Number(opt.n) || 250) + 1), vals = lr >= 2 ? sh.getRange(from, 1, lr - from + 1, 10).getValues() : [];
+  var from = Math.max(2, lr - (Number(opt.n) || 250) + 1), vals = lr >= 2 ? sh.getRange(from, 1, lr - from + 1, 10).getValues() : [], dupK = {};
+  vals = vals.filter(function (v) {   // 예전에 두 줄로 저장된 같은 문자는 한 번만 보여 준다 (시트 줄은 그대로 둠)
+    if (v[2] !== '받음') return true;
+    var k = inboxKey_(v[1], v[3], v[4]); if (dupK[k]) return false; dupK[k] = 1; return true;
+  });
   return { rows: vals.map(function (v) { return { id: String(v[0]), at: v[1] instanceof Date ? Utilities.formatDate(v[1], tz_(), 'yyyy-MM-dd HH:mm') : String(v[1]).slice(0, 16), kind: v[2], num: /^[0-9]+$/.test(String(v[3])) ? telKey_(v[3]) : String(v[3]), text: String(v[4]).slice(0, 1500), hotel: v[5], room: String(v[6]), name: String(v[7]), read: v[8] === 'Y', note: String(v[9] || '') }; }), seen: PropertiesService.getScriptProperties().getProperty('GW_SEEN') || '' };
 }
 // 머리줄에 보낼 잔액. 폰 앱으로 보내는 동안은 null — 화면도 그때는 아예 안 보여 줍니다.
@@ -4223,7 +4248,7 @@ function gwFlush(pin, hours) {
     out.items.push({ to: telKey_(x[2]), what: String(x[3] || '').slice(0, 24), ok: ok, why: er });
   }
   try { smsLogSetMany_(marks); } catch (e3) { }
-  if (logs.length) { var ib = inboxSheet_(); ib.getRange(ib.getLastRow() + 1, 1, logs.length, 10).setValues(logs); }
+  inboxPut_(logs);
   return out;
 }
 function smsSend(pin, r, kind, preview) {   // 예약 화면 [문자]: 종류 목록·기록 / 문구 미리보기 / 즉시 발송 (관리자·매니저)
@@ -6792,7 +6817,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-24.c41f7e92';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-27.a93d0e15';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
