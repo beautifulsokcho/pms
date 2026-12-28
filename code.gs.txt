@@ -3304,6 +3304,11 @@ function noCleanMemo_(m, on) {
 function contKey_(s) { return String(s == null ? '' : s).replace(/\s+/g, ''); }   // 화면 nmKey와 같은 기준
 // 연속예약 판단에 쓰이는 칸(호텔·호실·고객명·입실일·퇴실일·취소일)이 실제로 바뀌었나.
 // 옛 줄을 모르면(읽지 못했으면) '바뀌었다'로 봅니다 — 건너뛰어 놓치는 것보다 한 번 더 보는 쪽이 안전합니다.
+function contChangedCol_(old, v, c) {
+  var dt = c === 7 || c === 8 || c === 49;
+  var s = function (x) { return dt ? String(fmt_(parseDate_(x), false) || '') : String(x == null ? '' : x).trim(); };
+  return s(old[c - 1]) !== s(v[c]);
+}
 var CONT_COLS_ = [2, 3, 4, 7, 8, 24], CONT_DATE_ = { 7: 1, 8: 1, 24: 1 };
 function contChanged_(old, v) {
   if (!old || !v) return true;
@@ -3401,6 +3406,67 @@ function cwCancel_(rows, res) {
   } catch (e) { }
   if (keep.length) try { cwKeepWarn_(keep); } catch (e) { }
   return { del: del, keep: keep };
+}
+// ── 예약 날짜·호실이 바뀌어 **더는 할 일이 없는 날에 남은 청소배정**을 정리합니다 ─────────────
+// 2026-12-29 마리나베이 544호: 12/29 퇴실로 배정해 두었는데 전날 에어비앤비 달력이 퇴실을 12/30으로 바꿨습니다.
+// 관리자 화면은 예약으로 목록을 만들어 544호가 빠졌지만, 청소담당자 화면은 청소실적 줄을 그대로 보여 주어
+// 재실 중인 방이 「청소」로 나왔습니다. 달력 확인은 옛 코드가 돌기도 하므로 codeTick에서 따로 훑습니다.
+// 필요한 날의 기준은 관리자 화면 cleanTasks()와 같습니다: 청소하는 날(이월일, 없으면 퇴실일) 또는 입실일, 연속예약(청소안함)은 제외.
+// 완료를 누른 줄·공실점검·지난 날짜는 건드리지 않습니다. 새 날짜의 담당자는 사람이 정합니다 (문자함으로 알림).
+var CW_STALE_MAX_ = 8;   // 한 번에 이보다 많으면 예약 자료가 이상한 것일 수 있어 지우지 않고 알리기만 합니다
+function cwStale_() {
+  var ss = SpreadsheetApp.getActive(), rv = ss.getSheetByName('예약'), cw = ss.getSheetByName('청소실적');
+  if (!rv || !cw || rv.getLastRow() < 2 || cw.getLastRow() < 2) return null;
+  var today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), del = [], hold = false;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(30000)) return null;   // 못 잡으면 다음 차례에
+  try {
+    var ds = cw.getRange(2, 1, cw.getLastRow() - 1, 1).getValues(), lo = -1, hi = -1;
+    ds.forEach(function (x, i) { if (x[0] && String(fmt_(x[0], false)) >= today) { if (lo < 0) lo = i; hi = i; } });
+    if (lo < 0) return null;
+    var cv = cw.getRange(2 + lo, 1, hi - lo + 1, 13).getValues();
+    var need = {}, skip = {}, byRoom = {};
+    resPick_(rv, [[2, 7], [24, 1], [44, 1], [49, 1]]).forEach(function (q) {
+      if (!q[1] || q[23]) return;
+      var k = String(q[1]) + '|' + String(q[2] == null ? '' : q[2]).trim();
+      var ci = String(fmt_(q[6], false) || ''), co = String(fmt_(q[7], false) || ''), day = String(fmt_(q[48], false) || '') || co;
+      if (day < today && co < today) return;
+      if (String(q[43] || '').trim().toUpperCase() === 'Y') skip[k + '|' + day] = 1; else need[k + '|' + day] = 1;
+      need[k + '|' + ci] = 1;
+      (byRoom[k] = byRoom[k] || []).push({ ci: ci, co: co, day: day });
+    });
+    cv.forEach(function (c, i) {
+      var day = String(fmt_(c[0], false) || ''), who = String(c[1] || '').trim(), h = String(c[2] || ''), rm = String(c[3] == null ? '' : c[3]).trim();
+      if (!day || day < today || !who || !h || !rm || String(c[12] || '').trim()) return;
+      if (String(c[5] || '').trim() === '공실점검' || String(c[6] || '').trim() === '공실점검') return;
+      var k = h + '|' + rm; if (need[k + '|' + day] && !skip[k + '|' + day]) return;
+      var stay = (byRoom[k] || []).filter(function (r) { return r.ci < day && r.co > day; })[0];
+      del.push({ row: lo + i + 2, tag: h + ' ' + rm + '호 ' + day + ' ' + who, stay: stay, k: k });
+    });
+    if (!del.length) return null;
+    hold = del.length > CW_STALE_MAX_;
+    if (!hold) {
+      del.forEach(function (x) {   // 바뀐 청소날에 담당자가 이미 있으면 '정해 주세요'라고 하지 않습니다
+        x.set = !!x.stay && cv.some(function (c) { return String(c[1] || '').trim() && String(c[2] || '') + '|' + String(c[3] == null ? '' : c[3]).trim() === x.k && String(fmt_(c[0], false) || '') === x.stay.day; });
+        cwBlank_(cw, x.row);
+      });
+      SpreadsheetApp.flush();
+    }
+  } finally { lock.releaseLock(); }
+  if (!hold) { try { svDrop_('청소실적'); } catch (e) { } }
+  var p = PropertiesService.getScriptProperties(), sig = today + '|' + del.map(function (x) { return x.tag; }).join(',').slice(0, 400);
+  if (hold) { if (p.getProperty('CW_STALE_') === sig) return { del: [], hold: del }; p.setProperty('CW_STALE_', sig); }   // 보류 알림은 같은 내용이면 하루 한 번
+  var lines = [hold ? '[청소배정 확인] 예약과 안 맞는 청소배정 ' + del.length + '건 — 한꺼번에 너무 많아 지우지 않았습니다'
+    : '[청소배정 정리] 예약이 바뀌어 할 일이 없어진 청소배정 ' + del.length + '건을 지웠습니다'];
+  del.slice(0, 20).forEach(function (x) {
+    lines.push('  · ' + x.tag + (x.stay ? ' → 그날 재실, 청소날은 ' + x.stay.day + (hold || x.set ? '' : ' (담당자를 정해 주세요)') : ' → 그날 퇴실·입실 예약 없음'));
+  });
+  if (hold) lines.push('→ 청소배정에서 그 날짜를 열어 확인하고 [저장]을 누르면 정리됩니다.');
+  try { codeLog_('자동', '', '', (hold ? '예약과 안 맞는 청소배정 (지우지 않음) ' : '예약이 바뀐 청소배정 정리 — 지움 ') + del.length + '건 (' + del.map(function (x) { return x.tag; }).join(' / ') + ')'); } catch (e) { }
+  try {
+    inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+      '알림', NOTI_WARN_NUM_, lines.join('\n'), '', '', '', '', '예약이 바뀐 청소배정']);
+  } catch (e) { }
+  return hold ? { del: [], hold: del } : { del: del, hold: [] };
 }
 function cwKeepWarn_(keep) {   // 완료 도장이 찍힌 청소는 지우지 않고 알립니다 — 수당을 줄지 말지는 사람이 정합니다
   var lines = ['[취소된 예약의 청소] 완료로 눌러 둔 청소 ' + keep.length + '건 — 수당에 그대로 잡힙니다'];
@@ -4634,7 +4700,7 @@ function saveRowsRun_(name, items, opt) {
         else allVals[i] = sh.getRange(i + 1, 1, 1, def.cols).getValues()[0];
       }
       var row = allVals[i]; return def.edit.every(function (c) { var x = row[c - 1]; return x === '' || x === null; }) && (name !== '예약' || (!row[27] && !row[28])); };
-    var used = {}, savedRows = [], ctQ = [], contNeed = false, cxNew = [];   // cxNew = 이번에 **새로** 취소된 줄
+    var used = {}, savedRows = [], ctQ = [], contNeed = false, cwMove = false, cxNew = [];   // cxNew = 이번에 **새로** 취소된 줄
     if (name === '예약' && news) resDupMerge_(allVals, items);   // 같은 예약이 두 줄로 들어오는 것 막기 (새 줄이 있을 때만 하는 일)
     items.forEach(function (it) {
       var r = it.r;
@@ -4649,6 +4715,7 @@ function saveRowsRun_(name, items, opt) {
       // 이어 묵는 예약(연속예약) 확인은 시트를 통째로 읽습니다. 날짜·호실·호텔·이름·취소일이 **실제로
       // 바뀌지 않았으면** 앞 예약도 그대로이므로, 그 읽기를 건너뜁니다. 새 줄은 늘 확인합니다.
       if (name === '예약' && !contNeed) contNeed = !it.r ? true : contChanged_(allVals[r - 1], it.v);
+      if (name === '예약' && it.r && !cwMove && allVals[r - 1]) cwMove = [2, 3, 7, 8, 49].some(function (c) { return it.v[c] !== undefined && contChangedCol_(allVals[r - 1], it.v, c); });   // 호실·날짜·이월일이 바뀜 → 옛 날짜 청소배정 정리
       // 전에는 취소가 아니었는데 이번에 취소일이 들어오면 → 그 날 배정된 청소를 정리해야 합니다
       if (name === '예약' && it.v[24] && !(allVals[r - 1] && allVals[r - 1][23])) cxNew.push(r);
       var oldTel = (name === '예약' && allVals[r - 1]) ? telKey_(allVals[r - 1][4]) : '';   // 고치기 전 연락처 (주소록 넣기 판단용)
@@ -4746,6 +4813,7 @@ function saveRowsRun_(name, items, opt) {
   if (name === '예약' && (cxNew.length || contNeed)) { try { rpk = resPick_(sh); } catch (e) { rpk = null; } }
   if (name === '예약' && cxNew.length) { try { cx = cwCancel_(cxNew, rpk); } catch (e) { } }   // 취소된 예약의 청소 정리 (완료 전이면 지움, 완료 뒤면 알림)
   if (name === '예약' && contNeed) { try { cm = contMark_(savedRows, rpk); } catch (e) { } }   // 이어 묵는 예약 → 앞 예약을 '청소안함'으로 (아래 getDataRun_ 전에 써야 화면이 바로 받음)
+  if (cwMove) { try { cwStale_(); } catch (e) { } }
   // 돌려줄 예약은 **화면이 보고 있는 기간만**. 전에는 저장할 때마다 예약 전체(1,240줄·310KB)를
   // 다시 만들어 보냈습니다 — 화면은 180일치만 쓰는데도요. 방금 저장한 줄은 기간 밖이어도 함께 보냅니다.
   var gopt = (name === '예약' && opt && opt.resFrom)
@@ -6817,7 +6885,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-27.a93d0e15';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-29.4c7be218';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -6836,6 +6904,7 @@ function codeTick() {
   try { randSweep_(); } catch (e) { codeLog_('자동', '', '', '랜덤배정 확인 실패: ' + (e && e.message || e)); }   // 랜덤배정 예약 → 추천 호실·안내 수정 알림
   try { goneSweep_(); } catch (e) { codeLog_('자동', '', '', '달력 사라짐 자동 취소 실패: ' + (e && e.message || e)); }   // 달력 확인이 옛 코드로 돌아도 자동 취소는 여기서
   try { ownCalSweep_(); } catch (e) { codeLog_('자동', '', '', '본인달력 확인 실패: ' + (e && e.message || e)); }   // 본인달력에 있는 예약 → 본인계정
+  try { cwStale_(); } catch (e) { codeLog_('자동', '', '', '바뀐 예약의 청소배정 정리 실패: ' + (e && e.message || e)); }   // 퇴실일·호실이 바뀌어 옛 날짜에 남은 청소배정
   try { cwPpl_(true); } catch (e) { }   // 배정한 뒤에 예약 인원이 바뀐 앞으로의 청소를 맞춤 (수당·교체필요가 따라가게)
   try { twinSweep_(); } catch (e) { codeLog_('자동', '', '', '같은 손님 두 호실 확인 실패: ' + (e && e.message || e)); }   // 이름·예약번호를 손으로 채운 예약
   try { ctTick_(); } catch (e) { }      // 밀린 주소록 넣기 — 메일 확인(5분)이 멈춰 있어도 여기서 조금씩 들어가게
