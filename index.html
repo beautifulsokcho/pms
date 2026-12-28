@@ -586,7 +586,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-29b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-29c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -795,7 +795,7 @@ var CTAB='clean';
 function cleanerHome(date){   // 청소담당자 화면: 메뉴 청소 · 지난내역 · 정산내역 (+ PIN 변경 · 로그아웃)
   document.querySelectorAll('[data-tab]').forEach(function(x){x.hidden=true});$('#deskTabs').style.display='none';$('#mobTabs').style.display='none';
   var box=$('#vCleaner');box.hidden=false;
-  if(!$('#cwTabs')){box.innerHTML='<div class="cwtabs" id="cwTabs">'+[['clean','청소'],['hist','지난내역'],['pay','정산내역']].concat(store('cmgr')==='1'?[['board','현황판']]:[]).map(function(t){return '<button type="button" class="cwt" data-cw="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+
+  if(!$('#cwTabs')){box.innerHTML='<div class="cwtabs" id="cwTabs">'+[['clean','청소']].concat(store('cmgr')==='1'?[['board','현황판']]:[],[['hist','지난내역'],['pay','정산내역']]).map(function(t){return '<button type="button" class="cwt" data-cw="'+t[0]+'">'+t[1]+'</button>'}).join('')+'</div>'+
       '<div id="cwBody"></div><div class="cwfoot"><button class="btn" type="button" id="cwChat">💬 관리자와 대화</button><button class="btn" type="button" id="myPinBtn">PIN 변경</button><button class="btn" type="button" id="myOut">로그아웃</button></div>';
     box.querySelectorAll('[data-cw]').forEach(function(b){b.onclick=function(){CTAB=b.dataset.cw;cleanerHome()}});
     $('#cwChat').onclick=myChatOpen;
