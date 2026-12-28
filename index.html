@@ -336,7 +336,7 @@ body.cw-board #v-clean .cp1,body.cw-board #v-clean .cp3,body.cw-board #cSave,bod
 .form.cwadd{grid-template-columns:2fr 1fr 1.2fr auto;align-items:end;gap:8px}
 @media (max-width:600px){.form.cwadd{grid-template-columns:1fr 1fr}.form.cwadd .f:first-child{grid-column:1/-1}}.cwit{border-top:1px solid var(--line);padding:8px 0}.cwit .chk{font-size:16px}.cwph{display:flex;align-items:center;gap:8px;margin:6px 0 0 28px}.cwup{padding:6px 12px;font-size:14px}
 #vCleaner .cwtabs{display:flex;gap:6px;margin:4px 0 12px}#vCleaner .cwt{flex:1;padding:12px 4px;font:600 17px var(--f-body);border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}#vCleaner .cwt.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}#vCleaner .cwfoot{display:flex;justify-content:flex-end;gap:8px;margin:18px 0 8px}#vCleaner .cwsum{font-size:20px;font-weight:700;margin:12px 0}#vCleaner .cwneed b{font-size:24px;color:var(--accent)}#vCleaner .cwtbl td,#vCleaner .cwtbl th{padding:8px 6px;font-size:15px}
-#cCount .kwho{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}#cCount .kwt{font-size:13px;font-weight:700;color:var(--muted)}#cCount .kwt.red{color:#d33}#cCount .kw{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border:1px solid;border-radius:14px;font-size:14px;color:#111}#cCount .kw b{font-size:16px}
+#cCount .kw .kwk+.kwk{border-left:1px solid rgba(0,0,0,.25);padding-left:5px}#cCount .kwho{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}#cCount .kwt{font-size:13px;font-weight:700;color:var(--muted)}#cCount .kwt.red{color:#d33}#cCount .kw{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border:1px solid;border-radius:14px;font-size:14px;color:#111}#cCount .kw b{font-size:16px}
 .sheet tr.csep td{background:#fff;color:#111;font-weight:700;font-size:15px;text-align:left;border-top:3px solid var(--sepc);padding-top:8px}.sheet tr.csep.own td{background:#f6c9ee;color:#7a1f6b}.sheet tr.csep .dot{margin-right:6px}
 #cCount .k-self{background:#ece4f7;border-color:#a58bd0;color:#4a2a85}#cCount .k-own{background:#f6c9ee;border-color:#d07bc0;color:#7a1f6b}#cCount .k-clean{background:#ffd8a8;border-color:#e8a64a}#cCount .k-in{background:#dfe6fb;border-color:#8ea4e0;color:#203d96}#cCount .k-chk{background:#dff3dc;border-color:#7cc073;color:#1e6b16}#cCount .k-un{background:#ffe1df;border-color:#e57373;color:#b3261e}
 .vday{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:2px 0 8px}.vday .note{margin:0}
@@ -586,7 +586,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-29a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-29b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -2942,11 +2942,12 @@ function prepShort(t,d){var n=t.inn;if(!n||t.def)return '';
 var VAC=!CMGR&&store('cVac')==='Y';   // 매니저 화면에는 공실점검 단추가 없습니다
 function vacBtn(){var b=$('#cVac');if(!b)return;b.classList.toggle('pri',VAC);b.setAttribute('aria-pressed',VAC?'true':'false');b.textContent=VAC?'공실점검 켜짐':'공실점검'}
 function cSortDefault(h){var v=store('cSort|'+(h||'*'));return v||(h==='마리나베이'?'asc':'desc')}
+function cKind(t){return t.vac?'v':t.out?'c':'p'}   // 담당자별로 셀 때: c 청소 · p 입실준비 · v 공실점검 (공실점검을 입실준비에 섞지 않음)
 function cWhoLine(ts){   // 저장된 배정 기준 담당자별 청소(퇴실 있는 객실) 수
-  var g={},own=0,dirty=false;ts.forEach(function(t){if(ownerCleans(t)){if(t.out)own++;return}var w=t.rec?t.rec.v[1]:'';if(w!==t.st.cleaner)dirty=true;if(!w)return;g[w]=g[w]||{c:0,p:0};g[w][t.out?'c':'p']++});
+  var g={},own=0,dirty=false;ts.forEach(function(t){if(ownerCleans(t)){if(t.out)own++;return}var w=t.rec?t.rec.v[1]:'';if(w!==t.st.cleaner)dirty=true;if(!w)return;g[w]=g[w]||{c:0,p:0,v:0};g[w][cKind(t)]++});
   var ns=Object.keys(g).sort(function(a,b){return g[b].c-g[a].c||a.localeCompare(b,'ko')});
   if(!ns.length&&!own)return '';
-  return '<div class="kwho"><span class="kwt">담당자별 청소 (저장됨)</span>'+ns.map(function(w){var c=cleanerColor(w);return '<span class="kw" style="background:'+pastel(c)+';border-color:'+c+'"><i class="dot" style="background:'+c+'"></i>'+esc(w)+' <b>'+g[w].c+'</b>'+(g[w].p?'<small> +입실준비 '+g[w].p+'</small>':'')+'</span>'}).join('')+
+  return '<div class="kwho"><span class="kwt">담당자별 배정 (저장됨)</span>'+ns.map(function(w){var c=cleanerColor(w);return '<span class="kw" style="background:'+pastel(c)+';border-color:'+c+'"><i class="dot" style="background:'+c+'"></i>'+'<strong>'+esc(w)+'</strong>'+[['청소',g[w].c],['입실준비',g[w].p],['공실점검',g[w].v]].filter(function(x){return x[1]}).map(function(x){return ' <span class="kwk">'+x[0]+' <b>'+x[1]+'</b></span>'}).join('')+'</span>'}).join('')+
     (own?'<span class="kw k-own">소유주직접 <b>'+own+'</b></span>':'')+(dirty?'<span class="kwt red">저장 전 변경 있음</span>':'')+'</div>'}
 var CADM=false;   // 관리자 화면일 때만 카드에 [＋ 정산·사진] 칩을 붙임
 function admCardOpen(h,rm){var d=$('#cDate').value;
@@ -3227,15 +3228,15 @@ function mmEdit(el){var r=+el.dataset.r,row=rows('예약').find(function(q){retu
 function renderSheet(){
   var ts=cleanTasks(),d=$('#cDate').value,g={},dir=$('#cSort').value==='desc'?-1:1;
   var who=function(t){return ownerCleans(t)?'소유주 직접':(t.st.cleaner||'미배정')};
-  ts.forEach(function(t){var c=who(t);g[c]=g[c]||{c:0,p:0};g[c][t.out?'c':'p']++});
+  ts.forEach(function(t){var c=who(t);g[c]=g[c]||{c:0,p:0,v:0};g[c][cKind(t)]++});
   var names=Object.keys(g).sort(function(a,b){var k=function(x){return x==='소유주 직접'?2:x==='미배정'?1:0};return k(a)-k(b)||g[b].c-g[a].c||a.localeCompare(b,'ko')});   // 담당자(청소 많은 순) → 미배정 → 소유주 직접
-  var list=ts.slice().sort(function(a,b){return names.indexOf(who(a))-names.indexOf(who(b))||(a.out?0:1)-(b.out?0:1)||dir*a.room.localeCompare(b.room,'ko',{numeric:true})});   // 담당자별로 묶고, 그 안에서 청소 → 입실준비, 각각 호실 순
+  var list=ts.slice().sort(function(a,b){return names.indexOf(who(a))-names.indexOf(who(b))||'cpv'.indexOf(cKind(a))-'cpv'.indexOf(cKind(b))||dir*a.room.localeCompare(b.room,'ko',{numeric:true})});   // 담당자별로 묶고, 그 안에서 청소 → 입실준비 → 공실점검, 각각 호실 순
   var mm=mmBox;
   var html='<div class="sheet"><h3>청소 지시서 · '+esc(d)+' ('+WD[pd(d).getDay()]+')'+($('#cHotel').value?' · '+esc($('#cHotel').value):'')+'</h3>'+
-    '<div class="legend">'+names.map(function(c){return '<span><i class="dot" style="background:'+cleanerColor(c==='미배정'||c==='소유주 직접'?'':c)+'"></i>'+esc(c)+' 청소 <b>'+g[c].c+'</b>실'+(g[c].p?' · 입실준비 '+g[c].p+'실':'')+'</span>'}).join('')+'</div>'+
+    '<div class="legend">'+names.map(function(c){return '<span><i class="dot" style="background:'+cleanerColor(c==='미배정'||c==='소유주 직접'?'':c)+'"></i>'+esc(c)+' 청소 <b>'+g[c].c+'</b>실'+(g[c].p?' · 입실준비 '+g[c].p+'실':'')+(g[c].v?' · 공실점검 '+g[c].v+'실':'')+'</span>'}).join('')+'</div>'+
     '<div class="scroll"><table class="byc"><tr><th>담당자</th><th>객실</th><th>상태</th><th>구분</th><th>수건</th><th>물</th><th>추가이불</th><th>입실 메모</th><th>퇴실 메모</th><th>다음 입실</th></tr>';
   html+=list.map(function(t,i){var c=who(t),col=cleanerColor(c==='미배정'||c==='소유주 직접'?'':c),n=t.inn||t.next5,nd=!t.inn&&t.next5?md(t.next5[R.ci])+' ':(t.inn?'오늘 ':'');
-      return (i===0||who(list[i-1])!==c?'<tr class="csep'+(c==='소유주 직접'?' own':'')+'" style="--sepc:'+(c==='미배정'?'#999':c==='소유주 직접'?'#d07bc0':col)+'"><td colspan="10"><i class="dot" style="background:'+(c==='미배정'?'#999':col)+'"></i>'+esc(c)+' · 청소 '+g[c].c+'실'+(g[c].p?' · 입실준비 '+g[c].p+'실':'')+'</td></tr>':'')+'<tr class="crow'+(t.out?'':' prep')+'" style="'+(t.out?'--rowc:'+(c==='미배정'?'#eeeeee':pastel(col))+';--dotc:'+col:'--rowc:#fff;--dotc:'+col)+'"><td>'+esc(c)+'</td><td class="nw">'+esc(t.hotel)+' '+esc(t.room)+'</td><td class="nw">'+(t.out?'<b>청소</b>':'입실준비')+'</td><td class="nw">'+TYPE[t.type][0]+(t.moved?' <b class="red">이월 '+md(t.out[R.co])+'</b>':'')+'</td>'+
+      return (i===0||who(list[i-1])!==c?'<tr class="csep'+(c==='소유주 직접'?' own':'')+'" style="--sepc:'+(c==='미배정'?'#999':c==='소유주 직접'?'#d07bc0':col)+'"><td colspan="10"><i class="dot" style="background:'+(c==='미배정'?'#999':col)+'"></i>'+esc(c)+' · 청소 '+g[c].c+'실'+(g[c].p?' · 입실준비 '+g[c].p+'실':'')+(g[c].v?' · 공실점검 '+g[c].v+'실':'')+'</td></tr>':'')+'<tr class="crow'+(t.out?'':' prep')+'" style="'+(t.out?'--rowc:'+(c==='미배정'?'#eeeeee':pastel(col))+';--dotc:'+col:'--rowc:#fff;--dotc:'+col)+'"><td>'+esc(c)+'</td><td class="nw">'+esc(t.hotel)+' '+esc(t.room)+'</td><td class="nw">'+(t.out?'<b>청소</b>':t.vac?'공실점검':'입실준비')+'</td><td class="nw">'+TYPE[t.type][0]+(t.moved?' <b class="red">이월 '+md(t.out[R.co])+'</b>':'')+'</td>'+
         '<td class="n">'+(t.towel===''?'-':t.towel+'장')+'</td><td class="n">'+(t.water===''?'-':t.water+'개')+'</td><td class="nw">'+(t.out&&t.st.bed==='교체필요'?'<b class="red">교체필요</b>':'')+'</td>'+
         '<td class="mcell">'+(t.short?'<b class="red">'+esc(t.short)+'</b>':'')+mm(n,'in')+'</td><td class="mcell">'+mm(t.out,'out')+'</td>'+
         '<td class="nw">'+(n?nd+esc(n[R.ppl])+'명 '+esc(n[R.n])+'박':'기본 세팅')+'</td></tr>'}).join('');
