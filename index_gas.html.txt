@@ -321,6 +321,8 @@ body.cw-mgr #v-clean .f:has(#cAll){display:none!important}
 body.cw-mgr #cBoard .notice{display:none}
 .board .kfix{display:inline-block;padding:1px 6px;border-radius:7px;font-size:12px;white-space:nowrap}.board .kfix.unas{color:#999}
 body.cw-board #v-clean .cp1,body.cw-board #v-clean .cp3,body.cw-board #cSave,body.cw-board #cAll,body.cw-board #v-clean .panel-head p,body.cw-board #cDirty{display:none!important}body.cw-board #cAll{display:none}body.cw-board #v-clean .f:has(#cAll){display:none!important}body.cw-board #cBoard select,body.cw-board #cBoard input{pointer-events:none;border:0;background:transparent;appearance:none}
+#vCleaner .cwacts{justify-content:flex-start;margin:10px 0 0}
+.cwsheet{background:#fff;color:#111;font-size:14px}.cwsheet h3{font-size:20px;margin:0 0 4px;color:#111}.cwsheet p{margin:0 0 8px;font-size:15px}.cwsheet table{width:100%;border-collapse:collapse}.cwsheet th,.cwsheet td{border:1px solid #888;padding:6px;text-align:left;vertical-align:middle;color:#111;background:#fff;word-break:keep-all;overflow-wrap:anywhere}.cwsheet th{background:#eef1f2;white-space:nowrap}.cwsheet .h td{background:#dfe9ea;font-weight:700}.cwsheet .rm{font-size:18px;font-weight:800;white-space:nowrap}.cwsheet .nw{white-space:nowrap}.cwsheet .c{text-align:center;font-weight:700}.cwsheet tr{break-inside:avoid}.cwsheet .nt{white-space:pre-wrap;border:1px solid #888;padding:8px;margin-top:10px;font-size:13px}
 #vCleaner .cwcard{cursor:pointer}.cwph[hidden]{display:none!important}#vCleaner .cwcard.cwdone{opacity:.75}#vCleaner .cwtap{margin-left:auto;font-size:13px;color:var(--accent)}.cwbig{font-size:19px;font-weight:700;padding:10px 0}.cwbig input{width:22px;height:22px}.cwh{font-size:15px;margin:12px 0 6px}
 .form.cwadd{grid-template-columns:2fr 1fr 1.2fr auto;align-items:end;gap:8px}
 @media (max-width:600px){.form.cwadd{grid-template-columns:1fr 1fr}.form.cwadd .f:first-child{grid-column:1/-1}}.cwit{border-top:1px solid var(--line);padding:8px 0}.cwit .chk{font-size:16px}.cwph{display:flex;align-items:center;gap:8px;margin:6px 0 0 28px}.cwup{padding:6px 12px;font-size:14px}
@@ -573,7 +575,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-26b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-29a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -815,13 +817,38 @@ function cwClean(date){var body=$('#cwBody');if(date&&date!==CW_DAY)CW_FILT='';d
 var CW_FILT='',CW_DATA=null;   // 청소담당자 화면에서 고른 상태 칩
 function cwLab(x){return x.kind==='공실점검'?'공실 점검':x.kind==='입실준비'?'입실 준비':x.turn?'퇴실→입실':'청소'}
 function cwPass(x){if(!CW_FILT)return true;if(CW_FILT==='남은 것')return !x.done;if(CW_FILT==='완료')return !!x.done;return cwLab(x)===CW_FILT}
-function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;
+// 호실순: 호텔끼리 묶고 그 안에서 호실 순서 — 방향은 관리자 청소배정과 같은 기본(마리나베이 오름, 그 밖은 내림), 이 기기에서 바꾸면 기억
+function cwSort(items){return items.sort(function(a,b){if(a.hotel!==b.hotel)return a.hotel<b.hotel?-1:1;
+  return (cSortDefault(a.hotel)==='desc'?-1:1)*String(a.room).localeCompare(String(b.room),'ko',{numeric:true})})}
+// 청소담당자 인쇄·그림 저장용 표 — 화면에서 고른 칩(거르기)과 호실순을 그대로 따름
+function cwSheetEl(){var d=CW_DATA,show=d.items.filter(cwPass),el=document.createElement('div');el.className='cpg cwsheet';
+  var sum=function(k){return show.reduce(function(a,x){return a+(Number(x[k])||0)},0)},hs={};show.forEach(function(x){hs[x.hotel]=1});
+  var wd='일월화수목금토'[new Date(d.date+'T00:00:00').getDay()];
+  el.innerHTML='<h3>'+esc(d.name)+'님 청소 · '+esc(d.date)+' ('+wd+')'+(CW_FILT?' · '+esc(CW_FILT):'')+'</h3><p>'+show.length+'실 · 수건 <b>'+sum('towel')+'</b>장 · 물 <b>'+sum('water')+'</b>개</p>'+
+    '<table><thead><tr><th>호실</th><th>구분</th><th>퇴실</th><th>다음 입실</th><th>수건</th><th>물</th><th>메모</th><th>완료</th></tr></thead><tbody>'+
+    show.map(function(x,i){var memo=[x.bed?'이불: '+x.bed:'',x.outMemo?'퇴실 · '+x.outMemo:'',x.inMemo?'입실 · '+x.inMemo:''].filter(String);
+      return (!i||show[i-1].hotel!==x.hotel?'<tr class="h"><td colspan="8">'+esc(x.hotel)+' '+show.filter(function(y){return y.hotel===x.hotel}).length+'실</td></tr>':'')+
+        '<tr><td class="rm">'+esc(x.room)+'</td><td class="nw">'+cwLab(x)+'</td><td class="nw">'+(x.outPpl!==''?esc(x.outPpl)+'명':'')+'</td><td class="nw">'+(x.inDate?esc(x.inDate)+' '+esc(x.inPpl)+'명 '+esc(x.inN)+'박':'없음')+'</td>'+
+        '<td class="c">'+(x.towel===''?'기본':esc(x.towel))+'</td><td class="c">'+(x.water===''?'기본':esc(x.water))+'</td><td>'+memo.map(esc).join('<br>')+'</td><td class="c">'+(x.done?'✓':'')+'</td></tr>'}).join('')+'</tbody></table>'+
+    Object.keys(d.notices||{}).filter(function(h){return hs[h]}).map(function(h){return '<div class="nt"><b>'+esc(h)+' 공지</b>\n'+esc(d.notices[h])+'</div>'}).join('');
+  return el}
+function cwPrint(){var root=document.createElement('div'),pg=cwSheetEl();root.id='printRoot';root.className='snapmode cleanprint';root.appendChild(pg);
+  root.style.cssText='display:block;position:fixed;left:-30000px;top:0;background:#fff';pg.style.width=PG_W+'px';document.body.appendChild(root);
+  var z=Math.min(1,PG_H/Math.max(pg.scrollHeight,1));if(z<1&&z>=.65){pg.style.zoom=Math.floor(z*980)/1000;pg.style.width=Math.floor(PG_W/z)+'px'}   // 조금 넘치면 한 장에 맞추고, 객실이 아주 많으면 여러 장으로
+  root.style.cssText='';document.body.classList.add('print-pages');window.print();setTimeout(function(){document.body.classList.remove('print-pages');root.remove()},800)}
+function cwSnap(btn){btn.disabled=true;toast('그림을 만드는 중…');var d=CW_DATA;
+  loadScript(H2C).then(function(){var box=document.createElement('div'),pg=cwSheetEl();box.className='snapmode';box.style.cssText='position:fixed;left:-30000px;top:0;background:#fff';pg.style.width='660px';box.appendChild(pg);document.body.appendChild(box);
+    return html2canvas(pg,{scale:2,backgroundColor:'#ffffff'}).then(function(cv){box.remove();var n='청소_'+d.name+'_'+d.date;snapPick([{cv:cv,file:n+'.jpg',label:n}])},function(e){box.remove();throw e})
+  }).catch(function(e){toast('그림을 만들지 못했습니다: '+(e&&e.message||e))}).then(function(){btn.disabled=false})}
+function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;cwSort(d.items);
     $('#status').textContent=d.name+'님';
     CW_CARD={};d.items.forEach(function(x){if(x.card)CW_CARD[d.date+'|'+x.hotel+'|'+x.room]=x.card});   // 카드를 미리 받아 둠
     var sum=function(k){return d.items.reduce(function(a,x){return a+(Number(x[k])||0)},0)},tw=sum('towel'),wa=sum('water');
     var html='<div class="panel-head"><h2>'+esc(d.name)+'님 청소</h2></div>'+
       '<div class="bar"><div class="f"><label for="myDate">날짜</label><input id="myDate" type="date" value="'+esc(d.date)+'"></div>'+
-      '<button class="btn" type="button" id="myToday">오늘</button><button class="btn" type="button" id="myTom">내일</button></div>'+
+      '<button class="btn" type="button" id="myToday">오늘</button><button class="btn" type="button" id="myTom">내일</button>'+
+      (d.items.length?'<div class="f s"><label for="mySort">호실순</label><select id="mySort"><option value="asc">오름차순</option><option value="desc">내림차순</option></select></div>':'')+'</div>'+
+      (d.items.length?'<div class="actions no-print cwacts"><button class="btn" type="button" id="cwPrintBtn">인쇄</button><button class="btn" type="button" id="cwSnapBtn">그림으로 저장</button></div>':'')+
       '<div class="count cwsum">'+md(d.date)+' · '+d.items.length+'실'+(d.items.length?' <span class="cwneed">— 수건 <b>'+tw+'</b>장 · 물 <b>'+wa+'</b>개</span>':'')+'</div>'+
       (stale?'<div class="syncbar" id="cwStale">담아 둔 내용입니다 · 새로 받는 중…</div>':'');   // 오늘 필요한 수건·물 합계
     // 그날 객실 상태 칩 — 누르면 그것만 (다시 누르면 전체)
@@ -834,7 +861,7 @@ function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;
     var show=d.items.filter(cwPass);
     if(!d.items.length)html+='<div class="empty">이 날짜에 배정된 객실이 없습니다.</div>';
     else if(!show.length)html+='<div class="empty">「'+esc(CW_FILT)+'」인 객실이 없습니다. 위 칩을 다시 누르면 전체로 돌아갑니다.</div>';
-    else html+='<div class="tasks">'+show.map(function(x){var prep=x.kind==='입실준비',vac=x.kind==='공실점검',lab=vac?'공실 점검':prep?'입실 준비':x.turn?'퇴실→입실':'청소';   // 서버가 급한 순서로 보내 줌 (퇴실+입실 → 퇴실 → 입실준비 → 공실점검)
+    else html+='<div class="tasks">'+show.map(function(x){var prep=x.kind==='입실준비',vac=x.kind==='공실점검',lab=vac?'공실 점검':prep?'입실 준비':x.turn?'퇴실→입실':'청소';   // 호실순 (급한 방은 위 「퇴실→입실」 칩으로 골라 봄)
       return '<div class="task cwcard '+(vac?'vac':prep?'in':'turn')+(x.done?' cwdone':'')+'" data-h="'+esc(x.hotel)+'" data-rm="'+esc(x.room)+'" role="button" tabindex="0"><div class="row"><span class="room">'+esc(x.hotel)+' '+esc(x.room)+'</span><span class="chip '+(vac?'ok':prep?'hold':'x')+'">'+lab+'</span>'+(x.bed?'<span class="chip'+(x.bed==='교체필요'?' x':'')+'">'+esc(x.bed)+'</span>':'')+(x.done?'<span class="chip ok cwok" style="margin-left:auto">✓ 완료</span>':'<span class="cwtap">눌러서 완료 입력 ›</span>')+'</div>'+
         (x.outPpl!==''?'<div class="sub">퇴실: '+esc(x.outPpl)+'명'+(x.outMemo?' · <b>'+esc(x.outMemo)+'</b>':'')+'</div>':'')+
         (x.inDate?'<div class="sub">다음 입실 '+esc(x.inDate)+': '+esc(x.inPpl)+'명 '+esc(x.inN)+'박'+(x.inMemo?' · <b>'+esc(x.inMemo)+'</b>':'')+'</div>':'<div class="sub">5일 안 입실 예약 없음 · 기본 세팅</div>')+
@@ -843,6 +870,11 @@ function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;
     body.innerHTML=html;
     body.querySelectorAll('.cwcard').forEach(function(c){c.onclick=function(){cwRoom(d.date,c.dataset.h,c.dataset.rm)}});
     body.querySelectorAll('[data-cf]').forEach(function(b){b.onclick=function(){CW_FILT=CW_FILT===b.dataset.cf?'':b.dataset.cf;cwCleanDraw(d,stale)}});
+    var so=$('#mySort');if(so){var ds={};d.items.forEach(function(x){ds[cSortDefault(x.hotel)]=1});
+      if(ds.asc&&ds.desc)so.insertAdjacentHTML('afterbegin','<option value="" disabled>호텔 기본순</option>');so.value=ds.asc&&ds.desc?'':ds.desc?'desc':'asc';   // 호텔마다 방향이 다르면 어느 쪽도 고르지 않은 것으로
+      so.onchange=function(){var v=this.value;d.items.forEach(function(x){store('cSort|'+x.hotel,v)});cwCleanDraw(d,!!$('#cwStale'))};
+      $('#cwPrintBtn').onclick=cwPrint;$('#cwSnapBtn').onclick=function(){cwSnap(this)};
+      if(CW_FILT&&!show.length)$('#cwPrintBtn').disabled=$('#cwSnapBtn').disabled=true}
     $('#myDate').onchange=function(){cwClean(this.value)};
     $('#myToday').onclick=function(){cwClean(ymd(new Date()))};
     $('#myTom').onclick=function(){cwClean(addDays(ymd(new Date()),1))};
@@ -879,13 +911,13 @@ function cwPeriod(kind){var body=$('#cwBody');
       if(kind==='hist'){
         if(!d.rows.length){o.innerHTML='<div class="empty">'+md(d.from)+' ~ '+md(d.to)+' 배정된 청소가 없습니다.</div>';return}
         var tot=d.rows.reduce(function(a,r){return a+r.amt},0);
-        o.innerHTML='<div class="count cwsum">'+md(d.from)+' ~ '+md(d.to)+' · 청소 <b>'+d.rows.length+'</b>실</div><div class="scroll"><table class="cwtbl"><tr><th>날짜</th><th>객실</th><th>인원</th><th>구분</th><th>수당</th></tr>'+
+        o.innerHTML='<div class="count cwsum">'+md(d.from)+' ~ '+md(d.to)+' · 청소 <b>'+d.rows.length+'</b>실</div>'+printBtn('cwRep','지난청소_'+d.name+'_'+d.from+'~'+d.to)+'<div class="report fit1" id="cwRep"><h3>'+esc(d.name)+'님 지난 청소 · '+md(d.from)+' ~ '+md(d.to)+'</h3><div class="scroll"><table class="cwtbl"><tr><th>날짜</th><th>객실</th><th>인원</th><th>구분</th><th>수당</th></tr>'+
           d.rows.map(function(r){return '<tr><td class="nw">'+md(r.date)+'</td><td class="nw">'+esc(r.hotel)+' '+esc(r.room)+'</td><td class="n">'+esc(r.ppl)+'</td><td>'+esc(r.kind)+'</td><td class="n">'+won(r.amt)+'</td></tr>'}).join('')+
-          '<tr class="sum"><td colspan="4">합계 '+d.rows.length+'실</td><td class="n">'+won(tot)+'</td></tr></table></div><p class="note">수당은 기본 금액이며, 관리수당·특별수당·3.3% 공제는 정산내역에서 확인하세요.</p>';
+          '<tr class="sum"><td colspan="4">합계 '+d.rows.length+'실</td><td class="n">'+won(tot)+'</td></tr></table></div></div><p class="note">수당은 기본 금액이며, 관리수당·특별수당·3.3% 공제는 정산내역에서 확인하세요.</p>';
       }else{
         if(!d.table){o.innerHTML=demoNote('개인 지급표');return}
         var body2=d.table.filter(function(r){return r.some(function(c){return c!==''})}),head=body2.shift();
-        o.innerHTML='<div class="report" style="max-width:460px"><h3>'+esc(head[0])+'</h3><p class="note">'+esc(head[1])+'</p><div class="scroll"><table>'+
+        o.innerHTML=printBtn('cwRep','정산내역_'+d.name+'_'+CW_PER.m+'_'+CW_PER.p)+'<div class="report fit1" id="cwRep" style="max-width:460px"><h3>'+esc(head[0])+'</h3><p class="note">'+esc(head[1])+'</p><div class="scroll"><table>'+
           body2.map(function(r){if(r[0]==='근무일자')return '<tr><th>근무일자</th><th>기본</th><th>추가</th><th>수당</th></tr>';
             if(/^(입금계좌|연락처|지급일)/.test(r[0]))return '<tr><td colspan="4" class="note">'+esc(r[0])+'</td></tr>';
             if(/\(|공제|기타|특별|실지급/.test(r[0]))return '<tr class="'+(rowClass(r)||'sum')+'"><td colspan="3">'+esc(r[0])+'</td><td class="n">'+esc(r[3])+'</td></tr>';
