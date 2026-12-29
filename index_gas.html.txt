@@ -310,7 +310,7 @@ textarea.mm:focus{outline:2px solid #1a73e8;outline-offset:-2px}
 .sfl.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .sfl.on b{color:#fff}
 .sfl.all{font-weight:700;gap:0}
-.cwchips{margin:4px 0 10px}.cwchips .sfl{font-size:16px;padding:6px 13px;margin:3px 4px 3px 0}.cwchips .sfl b{font-size:17px}
+.cwchips{margin:4px 0 10px}.cwchips .sfl.all{gap:4px}.cwcat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:4px}.cwcat .sfl{justify-content:center;flex-wrap:wrap;gap:0 5px;margin:0!important;padding:8px 4px!important;border-radius:12px;border-width:2px}.cwcat .sfl small{flex-basis:100%;text-align:center;font-size:12px;font-weight:600}.cwcat .sfl:disabled{opacity:.45;cursor:default}.cwcat .c-cl{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}.cwcat .c-in{background:var(--hold-soft);border-color:var(--hold);color:var(--hold)}.cwcat .c-va{background:var(--ok-soft);border-color:var(--ok);color:var(--ok)}.cwcat .c-cl.on{background:var(--warn);color:var(--surface)}.cwcat .c-in.on{background:var(--hold);color:var(--surface)}.cwcat .c-va.on{background:var(--ok);color:var(--surface)}.cwcat .sfl.on b{color:inherit}.cwchips .sfl{font-size:16px;padding:6px 13px;margin:3px 4px 3px 0}.cwchips .sfl b{font-size:17px}
 #cCount{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 12px;font-size:16px}
 #cCount .kdate{font-size:19px;font-weight:800;margin-right:4px;color:var(--ink)}
 #cCount .kc{padding:5px 11px;border-radius:999px;font-weight:600;border:1.5px solid transparent;color:#111}#cCount .kc b{font-size:18px;font-weight:800;margin-left:2px}
@@ -575,7 +575,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-29c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-29d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -816,7 +816,8 @@ function cwClean(date){var body=$('#cwBody');if(date&&date!==CW_DAY)CW_FILT='';d
   }).catch(function(e){if(!old)cwErr(e);else{var n=$('#cwStale');if(n)n.innerHTML='<span class="err">새로 받지 못했습니다 — '+esc(errText(e))+'</span>'}})}
 var CW_FILT='',CW_DATA=null;   // 청소담당자 화면에서 고른 상태 칩
 function cwLab(x){return x.kind==='공실점검'?'공실 점검':x.kind==='입실준비'?'입실 준비':x.turn?'퇴실→입실':'청소'}
-function cwPass(x){if(!CW_FILT)return true;if(CW_FILT==='남은 것')return !x.done;if(CW_FILT==='완료')return !!x.done;return cwLab(x)===CW_FILT}
+function cwPass(x){if(!CW_FILT)return true;if(CW_FILT==='남은 것')return !x.done;if(CW_FILT==='완료')return !!x.done;if(CW_FILT==='퇴실→입실')return cwLab(x)===CW_FILT;return cwCat(x)===CW_FILT}
+function cwCat(x){return x.kind==='공실점검'?'공실점검':x.kind==='입실준비'?'입실준비':'청소'}   // 칩 분류 세 가지 — 당일 퇴실→입실도 청소에 듦
 // 호실순: 호텔끼리 묶고 그 안에서 호실 순서 — 방향은 관리자 청소배정과 같은 기본(마리나베이 오름, 그 밖은 내림), 이 기기에서 바꾸면 기억
 function cwSort(items){return items.sort(function(a,b){if(a.hotel!==b.hotel)return a.hotel<b.hotel?-1:1;
   return (cSortDefault(a.hotel)==='desc'?-1:1)*String(a.room).localeCompare(String(b.room),'ko',{numeric:true})})}
@@ -851,12 +852,12 @@ function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;cwSort(d.items);
       (d.items.length?'<div class="actions no-print cwacts"><button class="btn" type="button" id="cwPrintBtn">인쇄</button><button class="btn" type="button" id="cwSnapBtn">그림으로 저장</button></div>':'')+
       '<div class="count cwsum">'+md(d.date)+' · '+d.items.length+'실'+(d.items.length?' <span class="cwneed">— 수건 <b>'+tw+'</b>장 · 물 <b>'+wa+'</b>개</span>':'')+'</div>'+
       (stale?'<div class="syncbar" id="cwStale">담아 둔 내용입니다 · 새로 받는 중…</div>':'');   // 오늘 필요한 수건·물 합계
-    // 그날 객실 상태 칩 — 누르면 그것만 (다시 누르면 전체)
-    var cnt={},doneN=0;d.items.forEach(function(x){var k=cwLab(x);cnt[k]=(cnt[k]||0)+1;if(x.done)doneN++});
+    // 칩 첫 줄: 청소 · 입실준비 · 공실점검 (0이어도 보임), 둘째 줄: 급한 방·남은 것·완료 — 누르면 그것만 (다시 누르면 전체)
+    var cnt={'청소':0,'입실준비':0,'공실점검':0},left={},doneN=0,turnN=0;d.items.forEach(function(x){var k=cwCat(x);cnt[k]++;if(x.done)doneN++;else left[k]=(left[k]||0)+1;if(cwLab(x)==='퇴실→입실')turnN++});
     var leftN=d.items.length-doneN;
-    var cfl=function(k,n,cls){return '<button type="button" class="sfl'+(CW_FILT===k?' on':'')+(cls||'')+'" data-cf="'+esc(k)+'" aria-pressed="'+(CW_FILT===k)+'">'+esc(k)+' <b>'+n+'</b></button>'};
-    if(d.items.length)html+='<div class="cwchips"><button type="button" class="sfl all'+(CW_FILT?'':' on')+'" data-cf="" aria-pressed="'+(!CW_FILT)+'"><b>'+d.items.length+'</b>실</button>'+
-      ['퇴실→입실','청소','입실 준비','공실 점검'].filter(function(k){return cnt[k]}).map(function(k){return cfl(k,cnt[k])}).join('')+
+    var cfl=function(k,n,cls,more){return '<button type="button" class="sfl'+(CW_FILT===k?' on':'')+(cls||'')+'" data-cf="'+esc(k)+'" aria-pressed="'+(CW_FILT===k)+'"'+(n?'':' disabled')+'>'+esc(k)+' <b>'+n+'</b>'+(more||'')+'</button>'};
+    if(d.items.length)html+='<div class="cwchips cwcat">'+[['청소',' c-cl'],['입실준비',' c-in'],['공실점검',' c-va']].map(function(c){var k=c[0],n=cnt[k],l=left[k]||0;return cfl(k,n,c[1],n&&l<n?'<small>'+(l?'남음 '+l:'모두 완료')+'</small>':'')}).join('')+'</div>'+
+      '<div class="cwchips"><button type="button" class="sfl all'+(CW_FILT?'':' on')+'" data-cf="" aria-pressed="'+(!CW_FILT)+'">전체 <b>'+d.items.length+'</b></button>'+(turnN?cfl('퇴실→입실',turnN):'')+
       (doneN&&leftN?cfl('남은 것',leftN):'')+(doneN?cfl('완료',doneN):'')+'</div>';
     var show=d.items.filter(cwPass);
     if(!d.items.length)html+='<div class="empty">이 날짜에 배정된 객실이 없습니다.</div>';
@@ -871,7 +872,7 @@ function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;cwSort(d.items);
     body.querySelectorAll('.cwcard').forEach(function(c){c.onclick=function(){cwRoom(d.date,c.dataset.h,c.dataset.rm)}});
     body.querySelectorAll('[data-cf]').forEach(function(b){b.onclick=function(){CW_FILT=CW_FILT===b.dataset.cf?'':b.dataset.cf;cwCleanDraw(d,stale)}});
     var so=$('#mySort');if(so){var ds={};d.items.forEach(function(x){ds[cSortDefault(x.hotel)]=1});
-      if(ds.asc&&ds.desc)so.insertAdjacentHTML('afterbegin','<option value="" disabled>호텔 기본순</option>');so.value=ds.asc&&ds.desc?'':ds.desc?'desc':'asc';   // 호텔마다 방향이 다르면 어느 쪽도 고르지 않은 것으로
+      if(ds.asc&&ds.desc)so.insertAdjacentHTML('afterbegin','<option value="" disabled>기본순</option>');so.value=ds.asc&&ds.desc?'':ds.desc?'desc':'asc';   // 호텔마다 방향이 다르면 어느 쪽도 고르지 않은 것으로
       so.onchange=function(){var v=this.value;d.items.forEach(function(x){store('cSort|'+x.hotel,v)});cwCleanDraw(d,!!$('#cwStale'))};
       $('#cwPrintBtn').onclick=cwPrint;$('#cwSnapBtn').onclick=function(){cwSnap(this)};
       if(CW_FILT&&!show.length)$('#cwPrintBtn').disabled=$('#cwSnapBtn').disabled=true}
@@ -2892,7 +2893,8 @@ function cleanTasks(){
     var ck=d+'|'+k,st=CS[ck]||(CS[ck]={cleaner:t.rec?t.rec.v[1]:'',ppl:t.out?t.out[R.ppl]:(nx?nx[R.ppl]:''),on:true,bed:bedOf(t.rec)});st.bed0===undefined&&(st.bed0=st.bed);   // 실적 저장 전에는 미배정
     if(st.own===undefined&&t.out)st.own0=st.own=t.out[R.ownCl]==='Y';t.st=st;if(t.type==='in'||(t.miss&&t.inn))t.short=prepShort(t,d);return t;   // 놓친 퇴실인데 오늘 입실도 있으면 수건·물 부족도 알려야 합니다
   });
-  if(VAC){   // 공실점검: 그날 비어 있는 객실도 넣어 점검 담당자를 배정할 수 있게
+  var cwRole=store('role')==='cleaner';   // 청소담당자 현황판: 단추를 켜지 않아도 배정된 공실점검은 따로 보임
+  if(VAC||cwRole){   // 공실점검: 그날 비어 있는 객실도 넣어 점검 담당자를 배정할 수 있게
     var hsV=h?[h]:hotels(),seenV={};
     list.forEach(function(t){seenV[t.key]=1});
     hsV.forEach(function(hh){boardRows(hh,d,list).forEach(function(b2){
@@ -2901,6 +2903,7 @@ function cleanTasks(){
       var hd=roomDefault(hh,b2.room),ck=d+'|'+k;
       var st2=CS[ck]||(CS[ck]={cleaner:'',ppl:1,on:true,bed:''});st2.bed0===undefined&&(st2.bed0=st2.bed);   // 공실 줄도 기준값을 넣어야 '변경 없음'으로 봄
       var rec=rows('청소실적').find(function(r){return r.v[0]===d&&r.v[2]===hh&&String(r.v[3])===String(b2.room)});
+      if(!VAC&&!rec)return;
       if(rec&&!st2.cleaner)st2.cleaner=rec.v[1]||'';
       list.push({hotel:hh,room:String(b2.room),key:k,type:'vac',towel:hd.towel,water:hd.water,def:true,st:st2,rec:rec||null,vac:true});
     })});
@@ -2958,7 +2961,7 @@ function renderClean(){
   var hsC=$('#cHotel').value?[$('#cHotel').value]:hotels(),all=[];hsC.forEach(function(hh){all=all.concat(boardRows(hh,d,ts))});
   var ct=function(x){return all.filter(function(r){return r.st===x}).length};
   var chips=[['전체',all.length,'k-all'],['재실',ct('재실'),'k-stay'],['공실',ct('공실'),'k-vac'],['자가',ct('자가'),'k-self'],['청소',all.filter(function(r){return r.st==='청소'&&!r.owner}).length,'k-clean'],['소유주직접',all.filter(function(r){return r.st==='청소'&&r.owner}).length,'k-own'],['오늘입실',all.filter(function(r){return r.nIn==='오늘'}).length,'k-in'],
-    ['입실점검',ts.filter(function(t){return !t.out&&!t.vac}).length,'k-chk'],['공실점검',ts.filter(function(t){return t.vac}).length,'k-vac'],['미배정',ts.filter(function(t){return !t.vac&&!t.st.cleaner&&!ownerCleans(t)&&t.st.mv==null&&!t.st.mvx}).length,'k-un'],['이월 예정',ts.filter(function(t){return t.st.mv!=null}).length,'k-mv'],['놓친 퇴실',ts.filter(function(t){return t.miss}).length,'k-miss']];
+    [store('role')==='cleaner'?'입실준비':'입실점검',ts.filter(function(t){return !t.out&&!t.vac}).length,'k-chk'],['공실점검',ts.filter(function(t){return t.vac}).length,'k-vac'],['미배정',ts.filter(function(t){return !t.vac&&!t.st.cleaner&&!ownerCleans(t)&&t.st.mv==null&&!t.st.mvx}).length,'k-un'],['이월 예정',ts.filter(function(t){return t.st.mv!=null}).length,'k-mv'],['놓친 퇴실',ts.filter(function(t){return t.miss}).length,'k-miss']];
   chips=chips.filter(function(c){return c[1]||['자가','소유주직접','이월 예정','공실점검','놓친 퇴실'].indexOf(c[0])<0});   // 자가·소유주직접·놓친 퇴실은 있을 때만
   $('#cCount').innerHTML='<span class="kdate">'+md(d)+'</span>'+chips.map(function(c){return '<span class="kc '+c[2]+'">'+c[0]+' <b>'+c[1]+'</b></span>'}).join('')+cWhoLine(ts);
   var nMiss=ts.filter(function(t){return t.miss}).length;
