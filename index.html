@@ -330,7 +330,7 @@ body.cw-mgr #v-clean .f:has(#cAll){display:none!important}
 body.cw-mgr #cBoard .notice{display:none}
 .board .kfix{display:inline-block;padding:1px 6px;border-radius:7px;font-size:12px;white-space:nowrap}.board .kfix.unas{color:#999}
 body.cw-board #v-clean .cp1,body.cw-board #v-clean .cp3,body.cw-board #cSave,body.cw-board #cAll,body.cw-board #v-clean .panel-head p,body.cw-board #cDirty{display:none!important}body.cw-board #cAll{display:none}body.cw-board #v-clean .f:has(#cAll){display:none!important}body.cw-board #cBoard select,body.cw-board #cBoard input{pointer-events:none;border:0;background:transparent;appearance:none}
-#vCleaner .cwacts{justify-content:flex-start;margin:10px 0 0}
+#vCleaner .cwacts{justify-content:flex-end;margin:10px 0 0}
 .cwsheet{background:#fff;color:#111;font-size:14px}.cwsheet h3{font-size:20px;margin:0 0 4px;color:#111}.cwsheet p{margin:0 0 8px;font-size:15px}.cwsheet table{width:100%;border-collapse:collapse}.cwsheet th,.cwsheet td{border:1px solid #888;padding:6px;text-align:left;vertical-align:middle;color:#111;background:#fff;word-break:keep-all;overflow-wrap:anywhere}.cwsheet th{background:#eef1f2;white-space:nowrap}.cwsheet .h td{background:#dfe9ea;font-weight:700}.cwsheet .rm{font-size:18px;font-weight:800;white-space:nowrap}.cwsheet .nw{white-space:nowrap}.cwsheet .c{text-align:center;font-weight:700}.cwsheet tr{break-inside:avoid}.cwsheet .nt{white-space:pre-wrap;border:1px solid #888;padding:8px;margin-top:10px;font-size:13px}
 #vCleaner .cwcard{cursor:pointer}.cwph[hidden]{display:none!important}#vCleaner .cwcard.cwdone{opacity:.75}#vCleaner .cwtap{margin-left:auto;font-size:13px;color:var(--accent)}.cwbig{font-size:19px;font-weight:700;padding:10px 0}.cwbig input{width:22px;height:22px}.cwh{font-size:15px;margin:12px 0 6px}
 .form.cwadd{grid-template-columns:2fr 1fr 1.2fr auto;align-items:end;gap:8px}
@@ -586,7 +586,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-29d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-29e';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -885,8 +885,8 @@ function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;cwSort(d.items);
     var so=$('#mySort');if(so){var ds={};d.items.forEach(function(x){ds[cSortDefault(x.hotel)]=1});
       if(ds.asc&&ds.desc)so.insertAdjacentHTML('afterbegin','<option value="" disabled>기본순</option>');so.value=ds.asc&&ds.desc?'':ds.desc?'desc':'asc';   // 호텔마다 방향이 다르면 어느 쪽도 고르지 않은 것으로
       so.onchange=function(){var v=this.value;d.items.forEach(function(x){store('cSort|'+x.hotel,v)});cwCleanDraw(d,!!$('#cwStale'))};
-      $('#cwPrintBtn').onclick=cwPrint;$('#cwSnapBtn').onclick=function(){cwSnap(this)};
-      if(CW_FILT&&!show.length)$('#cwPrintBtn').disabled=$('#cwSnapBtn').disabled=true}
+      $('#cwPrintBtn').onclick=function(){cwOut('print',this)};$('#cwSnapBtn').onclick=function(){cwOut('snap',this)};
+      if(CW_FILT&&!show.length&&store('cmgr')!=='1')$('#cwPrintBtn').disabled=$('#cwSnapBtn').disabled=true}
     $('#myDate').onchange=function(){cwClean(this.value)};
     $('#myToday').onclick=function(){cwClean(ymd(new Date()))};
     $('#myTom').onclick=function(){cwClean(addDays(ymd(new Date()),1))};
@@ -904,11 +904,24 @@ function cwMark(date,h,rm,done){
   else{if(chk)chk.remove();if(!tap){var t=document.createElement('span');t.className='cwtap';t.textContent='눌러서 완료 입력 ›';row.appendChild(t)}}
 }
 var CW_DAY='',CW_PER=null,CW_LOADED=false;
+function cwBLoad(){PIN={cln:1,id:store('cid'),pw:store('cpw')};   // 현황판 자료 (한 번 받으면 다시 안 받음)
+  return (CW_LOADED?Promise.resolve():load(['호텔','객실','플랫폼','청소비요율','수건규칙','예약','청소담당자','청소실적','수당특별','객실메모'],{resFrom:addDays(ymd(new Date()),-RES_BACK),cwFrom:cwWin().cwFrom})).then(function(){CW_LOADED=true})}
+// '청소' 메뉴의 인쇄·그림: 현황판을 볼 수 있는 담당자(Y)는 현황판 버튼과 같은 것(카드·현황판·청소지시서 3장)을 그 날짜로 바로 냄
+function cwOut(kind,btn){
+  if(store('cmgr')!=='1')return kind==='print'?cwPrint():cwSnap(btn);   // 현황판 권한이 없는 담당자는 서버가 자료를 주지 않음 — 본인 목록 표
+  var d=CW_DATA,hs={};d.items.forEach(function(x){hs[x.hotel]=1});var hk=Object.keys(hs),h=hk.length===1?hk[0]:'';
+  btn.disabled=true;if(!CW_LOADED)toast('현황판을 불러오는 중…');
+  cwBLoad().then(function(){
+    $('#cDate').value=d.date;$('#cHotel').innerHTML=opts(hotels(),h,'전체');$('#cHotel').value=h;$('#cSort').value=cSortDefault(h||hk[0]);
+    $('#cT1').textContent='';renderClean();
+    return new Promise(function(ok,no){var n=0;(function w(){   // 지난 날짜면 자료를 더 받은 뒤에 그려짐
+      if($('#cT1').textContent&&$('#cDate').value===d.date)return ok();if(++n>150)return no(new Error('자료를 다 받지 못했습니다'));setTimeout(w,200)})()})
+  }).then(function(){btn.disabled=false;$(kind==='print'?'#cPrintBtn':'#cSnapBtn').click()})
+    .catch(function(e){btn.disabled=false;toast('현황판을 불러오지 못했습니다: '+errText(e))})}
 function cwBoard(){   // 관리자(Y) 청소담당자: 청소 현황판 (읽기 전용)
   var body=$('#cwBody'),vc=$('#v-clean');body.innerHTML='<div class="empty" id="cwBLoad">불러오는 중…</div>';
-  PIN={cln:1,id:store('cid'),pw:store('cpw')};
   // 예약은 최근 것만 받습니다 — 전부 받으면 2천 건이 폰으로 넘어와 현황판이 한참 걸립니다 (지난 날짜를 고르면 renderClean이 그때 전체를 받아 옴)
-  (CW_LOADED?Promise.resolve():load(['호텔','객실','플랫폼','청소비요율','수건규칙','예약','청소담당자','청소실적','수당특별','객실메모'],{resFrom:addDays(ymd(new Date()),-RES_BACK),cwFrom:cwWin().cwFrom})).then(function(){CW_LOADED=true;
+  cwBLoad().then(function(){
     if(CTAB!=='board')return;
     body.innerHTML='';body.appendChild(vc);vc.hidden=false;document.body.classList.add('cw-board');
     if(!$('#cDate').value)$('#cDate').value=ymd(new Date());
