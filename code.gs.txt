@@ -3924,7 +3924,17 @@ function inboxKey_(at, num, text) {
   return t + '|' + String(telKey_(num) || num || '').replace(/^0+/, '') + '|' + String(text == null ? '' : text).slice(0, 60);
 }
 // 반려견 관련 글 지우기 — 소유주 화면용 ('/'·'·'로 나뉜 토막 중 반려견 이야기만 뺌)
-var PET_RE_ = /반려견|애견|강아지|댕댕이|고양이|냥이|펫\b|puppy|dog|pet\b/i;
+var PET_RE_ = /반려\s*(?:견|동물|묘)|애견|강아지|댕댕이|고양이|냥이|펫\b|puppy|dog|pet\b/i;
+// 소유주에게 보내는 예약 한 줄: 반려견 수·'요금 빼고 정산' 표시는 지우고, 판매·입금은 정산 금액(AH·AI)만 보냄 (2026-12-31)
+function ownerResMask_(v) {
+  v[21] = petHide_(v[21]); v[22] = petHide_(v[22]);
+  if (ownerAdj_(v)) { v[11] = v[33]; v[13] = v[34]; v[14] = ''; v[15] = v[34]; }
+  v[30] = ''; v[31] = ''; v[32] = '';
+}
+function ownerAdj_(v) {   // 정산 금액이 원래 금액과 다른 예약 (화면 adjOf와 같은 조건)
+  var y = function (i) { return String(v[i] || '').trim().toUpperCase() === 'Y'; };
+  return (y(31) || y(32)) && !v[23] && !y(29) && !y(36);
+}
 function petHide_(s) {
   var t = String(s == null ? '' : s); if (!t || !PET_RE_.test(t)) return t;
   var parts = t.split(/\s*(?:\/|·|\||\n)\s*/).filter(function (x) { return String(x).trim() !== ''; });
@@ -4527,7 +4537,7 @@ function getData(pin, names, opt) {
     var rc = { '객실': 2, '예약': 2, '정산입력': 2 }[n];
     if (hc >= 0) out[n].rows = out[n].rows.filter(function (r) { return rc === undefined ? CTX_.hotels.indexOf(String(r.v[hc])) >= 0 : ownRoom_(r.v[hc], r.v[rc]); });
     if (n === '예약') out[n].rows.forEach(function (r) {   // 소유주 화면에서는 반려견 이야기를 가림 (관리자 직접 운영 객실은 소유주가 보지 않음)
-      r.v[21] = petHide_(r.v[21]); r.v[22] = petHide_(r.v[22]);
+      ownerResMask_(r.v);
     });
     if (out[n].broken) out[n].broken = [];
   });
@@ -4635,7 +4645,14 @@ function saveRows(pin, name, items, opt) {
     var sho = SpreadsheetApp.getActive().getSheetByName('예약');
     items.forEach(function (it) { if (it.v) [30, 31, 32, 33, 37, 41, 42, 44, 47].forEach(function (k) { delete it.v[k]; }); });   // 소유주는 미정산·정산 제외·본인계정·업체 청소·청소안함을 바꿀 수 없음 (기존 값 유지)
     items.forEach(function (it) {
-      if (it.r) { var x = sho.getRange(it.r, 2, 1, 2).getValues()[0]; roomOk_(x[0], x[1]); }
+      if (it.r) {
+        var x = sho.getRange(it.r, 1, 1, 37).getValues()[0]; roomOk_(x[1], x[2]);
+        if (it.v && ownerAdj_(x)) { delete it.v[12]; delete it.v[15]; }   // 소유주에게는 정산 금액만 보였으므로, 그 금액이 원래 판매·입금금액을 덮지 않게
+        if (it.v) [22, 23].forEach(function (k) {   // 반려견 이야기를 가린 비고·메모를 그대로 저장하면 원래 글을 지우지 않게
+          var o = String(x[k - 1] == null ? '' : x[k - 1]), h = petHide_(o), z = function (t) { return String(t == null ? '' : t).replace(/\s+/g, ''); };
+          if (it.v[k] !== undefined && h !== o && z(it.v[k]) === z(h)) delete it.v[k];
+        });
+      }
       else if (!(it.v && it.v[2] && it.v[3] !== undefined)) throw new Error('호텔·호실이 없는 새 예약은 저장할 수 없습니다');
       if (it.v && (it.v[2] !== undefined || it.v[3] !== undefined)) {
         var cur = it.r ? sho.getRange(it.r, 2, 1, 2).getValues()[0] : [CTX_.hotels[0], CTX_.room];
@@ -4654,7 +4671,13 @@ function saveRows(pin, name, items, opt) {
       if (!it.r && name !== '객실' && !(it.v && it.v[2])) throw new Error('호텔이 없는 새 행은 저장할 수 없습니다');
     });
   }
-  return saveRowsRun_(name, items, opt);
+  var res = saveRowsRun_(name, items, opt);
+  if (CTX_.role === 'owner' && res && res.rows) {   // 저장 뒤 돌려주는 목록도 getData와 같이: 본인 객실만, 반려견·정산 조정은 가리고
+    res.rows = res.rows.filter(function (r) { return ownRoom_(r.v[1], r.v[2]); });
+    res.rows.forEach(function (r) { ownerResMask_(r.v); });
+    if (res.broken) res.broken = [];
+  }
+  return res;
 }
 // 서버 안에서 하는 저장(알림·메일 자동등록, 떠나요·놀 취소, 청소담당자 체크, 인원 맞춤 등)은 돌려준 목록을
 // 쓰지 않습니다. 그런데 saveRowsRun_은 끝에 늘 시트 전체를 다시 만들어 돌려줘서(예약 1,240줄 × 54열 · 정산입력 6천 줄),
@@ -6889,7 +6912,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-31.7e2a90c4';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-31.b85d13f6';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
