@@ -5536,11 +5536,13 @@ function mailAbnb_(subj, txt, when, ctx) {
   while ((mm = re.exec(part)) && dates.length < 2) dates.push(mailDate_(mm[1], +mm[2], +mm[3], when));
   if (dates.length === 2 && dates[1] <= dates[0]) { var d1 = new Date(dates[1]); d1.setFullYear(d1.getFullYear() + 1); dates[1] = Utilities.formatDate(d1, tz_(), 'yyyy-MM-dd'); }
   var adult = mailNum_((txt.match(/성인\s*(\d+)\s*명/) || [])[1]), kid = mailNum_((txt.match(/어린이\s*(\d+)\s*명/) || [])[1]), ppl = adult + kid || 2;
+  var pets = mailNum_((txt.match(/반려동물\s*(\d+)\s*마리/) || [])[1]);   // 비어 있으면 '반려견 요금 빼고 정산'이 0원을 뺌
   var pay = mailNum_((txt.match(/호스트 수입\s*₩\s*([\d,]+)/) || [])[1]);
   var lid = (txt.match(/\/rooms\/(\d{6,})/) || txt.match(/listings\/(\d{6,})/) || [])[1], loc = lid ? ctx.lst[lid] : null;
   if (!loc && code) loc = calByCode_(code);   // 새 달력 주소(/ical/t/…)에는 숙소 번호가 없어 예약코드로 어느 달력인지 찾음
   var title = ((txt.match(/\n([^\n]*\[호텔[^\n]*)\n/) || [])[1] || '').trim();
   var item = { plat: 'ABNB', name: name, ci: dates[0] || '', co: dates[1] || '', ppl: ppl, code: code, payout: pay || undefined, note: title, hotel: loc ? loc.hotel : '', room: loc ? loc.room : '', src: 'mail' };
+  if (pets) item.pets = pets;
   if (loc && loc.own) item.own = true;   // 본인달력 리스팅 → '확인 필요' 카드로 넣어도 본인계정
   if (!code || dates.length < 2) return { kind: 'ABNB 확정', result: '확인 필요', name: name, item: item, note: '예약코드·날짜를 못 읽음' };
   var row = mailFind_(ctx, function (v) { return String(v[27] || '').toUpperCase() === code; });
@@ -5555,6 +5557,7 @@ function mailAbnb_(subj, txt, when, ctx) {
     var v = row.v, vals = {};
     if (!String(v[3] || '').trim() || /확인/.test(String(v[21] || ''))) vals[4] = name || v[3];
     if (Number(v[9]) !== ppl) vals[10] = ppl; if (!v[27]) vals[28] = code;
+    if (pets && String(v[30] == null ? '' : v[30]).trim() === '') vals[31] = pets;
     if (v[6] && mailYmd_(v[6]) !== dates[0] && String(v[47] || '').trim().toUpperCase() !== 'Y') { vals[7] = dates[0]; vals[8] = dates[1]; }   // 날짜 고정 예약은 메일로도 날짜를 바꾸지 않음
     if (pay && !(Number(v[14]) > 0) && !(Number(v[41]) > 0)) money(String(v[1]), v[2], vals, v);
     var nt = String(v[21] || ''); if (/이름·인원 확인/.test(nt)) vals[22] = nt.replace(/\s*\/?\s*이름·인원 확인/, '').trim() || title;
@@ -5566,6 +5569,7 @@ function mailAbnb_(subj, txt, when, ctx) {
   if (!loc) return { kind: 'ABNB 확정', result: '확인 필요', name: name, item: item, note: '리스팅을 객실에 연결 못 함 (달력연결에 iCal 주소 필요)' };
   if (mailOverlap_(ctx, loc.hotel, loc.room, dates[0], dates[1])) return { kind: 'ABNB 확정', result: '확인 필요', hotel: loc.hotel, room: loc.room, name: name, item: item, note: '겹치는 예약 있음' };
   var nv = { 1: mailNewId_(), 2: loc.hotel, 3: loc.room, 4: name, 6: Utilities.formatDate(when, tz_(), 'yyyy-MM-dd'), 7: dates[0], 8: dates[1], 10: ppl, 11: 'ABNB', 22: (title ? title + ' / ' : '') + '메일 자동등록', 28: code };
+  if (pets) nv[31] = pets;
   if (blkNeed_(loc.hotel, dates[0])) nv[52] = '확인필요';   // 다른 플랫폼 방막기 확인 (지난 예약·안 쓰는 호텔은 빼고)
   money(loc.hotel, loc.room, nv);
   saveRowsQ_('예약', [{ r: null, v: nv }]);
@@ -6885,7 +6889,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-29.4c7be218';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-31.7e2a90c4';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
