@@ -575,7 +575,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-29f';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-31a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -1750,7 +1750,7 @@ function resForm(row,inline,pre){
     g('NcHint').innerHTML=(nx?'같은 손님 다음 예약 '+md(nx[R.ci])+'~'+md(nx[R.co])+' 이어짐'+(g('NoClean').checked?'':' — 청소안함을 고르면 이날 청소 제외'):'')+(pv.length?(nx?' · ':'')+'앞 예약 '+md(pv[0].v[R.ci])+'~'+md(pv[0].v[R.co])+'도 같은 손님 → 저장하면 앞 예약을 <b>청소안함</b>으로 표시':'');
     var x=collect();
     g('Calc').innerHTML='<span>숙박 <b>'+(x[R.n]===''?'-':x[R.n]+'박')+'</b></span><span>수수료 <b>'+(Math.round((x[R.rate]||0)*10000)/100)+'%</b></span><span>입금 <b>'+(won(x[R.fin])||'-')+'</b></span><span>청소비 <b>'+(won(x[R.cfin])||'-')+'</b></span><span>수건 <b>'+(x[R.towel]===''?'-':x[R.towel]+'장')+'</b></span><span>물 <b>'+(x[R.water]===''?'-':x[R.water]+'개')+'</b></span>'+
-      (x[R.excl]==='Y'?'<span class="err"><b>미정산</b> · 객실 정산서 제외 (청소수당은 포함)</span>':x[R.own]==='Y'?'<span>본인계정 · 정산 매출 <b>0</b> · 청소비 <b>'+(won(x[R.sClean])||'-')+'</b></span>':(x[R.xpp]==='Y'||x[R.xpet]==='Y')?'<span>정산 판매 <b>'+(won(x[R.sSale])||'-')+'</b></span><span>정산 입금 <b>'+(won(x[R.sDep])||'-')+'</b></span><span>정산 청소비 <b>'+(won(x[R.sClean])||'-')+'</b></span>':'')}
+      (x[R.excl]==='Y'?'<span class="err"><b>미정산</b> · 객실 정산서 제외 (청소수당은 포함)</span>':x[R.own]==='Y'?'<span>본인계정 · 정산 매출 <b>0</b> · 청소비 <b>'+(won(x[R.sClean])||'-')+'</b></span>':(x[R.xpp]==='Y'||x[R.xpet]==='Y')?'<span>정산 판매 <b>'+(won(x[R.sSale])||'-')+'</b></span><span>정산 입금 <b>'+(won(x[R.sDep])||'-')+'</b></span><span>정산 청소비 <b>'+(won(x[R.sClean])||'-')+'</b></span>'+(x[R.xpet]!=='Y'?'':!(Number(x[R.pets])>0)?'<span class="err">반려견 마리 수가 비어 있어 금액이 빠지지 않습니다</span>':!hotelRule(x[R.hotel]).pet?'<span class="err">이 호텔은 반려견 요금이 0원입니다 (기준정보 → 호텔)</span>':''):'')}
   var ownAuto=function(){if(randOrg(v))return;if(ownRoom(g('Hotel').value,g('Room').value))g('Own').checked=g('Plat').value==='ABNB'};
   var subShow=function(){var sub=isSubRoom(g('Room').value);g('SubF').style.display=sub?'':'none';   // 대체객실이면 입금을 대신 정산할 호실 고르기
     if(sub){var cur=g('Sub').value||v[R.subFor]||'';g('Sub').innerHTML=opts(roomsOf(g('Hotel').value,true).filter(function(x){return !isSubRoom(x)}),String(cur),'선택')}};
@@ -1761,6 +1761,8 @@ function resForm(row,inline,pre){
   g('Hotel').addEventListener('change',function(){v[R.room]='';roomOpts();preview();
     if(inline){setHotel(this.value);renderRecent();toast(this.value+'(으)로 입력합니다')}});
   var NC_TOUCH=!!row;g('NoClean').addEventListener('change',function(){NC_TOUCH=true});   // 새 예약은 연속예약이면 자동 체크 (직접 바꾸면 그대로)
+  // 반려견 마리 수가 비어 있으면 뺄 금액이 0원 → '반려견 요금 빼고 정산'을 켤 때 1마리로 채움 (2026-12-31 1605호)
+  g('Xpet').addEventListener('change',function(){if(this.checked&&!(num('Pets')>0)){g('Pets').value=1;toast('반려견 1마리로 넣었습니다 — 다르면 고쳐 주세요')}});
   g('Form').addEventListener('input',preview);g('Form').addEventListener('change',preview);
   g('Form').addEventListener('submit',function(e){e.preventDefault()});
   g('In').addEventListener('change',function(){if(!g('Out').value||g('Out').value<=g('In').value){g('Out').value=addDays(g('In').value,1);preview()}});
