@@ -586,7 +586,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-31c';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2026-12-31d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -816,7 +816,7 @@ function cwCacheSave(d){try{var k=cwKey(d.date);localStorage.setItem(k,JSON.stri
 function cwCacheGet(date){try{var s=localStorage.getItem(cwKey(date));if(!s)return null;var d=JSON.parse(s);return (d&&d.date===date&&d.items)?d:null}catch(e){return null}}
 function cwCacheDone(date,h,rm,done){var d=cwCacheGet(date);if(!d)return;   // 저장한 완료 표시를 담아 둔 것에도 반영
   d.items.forEach(function(x){if(x.hotel===h&&String(x.room)===String(rm)){x.done=done||'';if(x.card)x.card.done=done||''}});cwCacheSave(d)}
-function cwClean(date){var body=$('#cwBody');if(date&&date!==CW_DAY)CW_FILT='';date=date||CW_DAY||ymd(new Date());CW_DAY=date;
+function cwClean(date){var body=$('#cwBody');if(date&&date!==CW_DAY)CW_FILT='';date=date||CW_DAY||ymd(new Date());CW_DAY=date;CW_AT=Date.now();CW_TODAY=CW_TODAY||ymd(new Date());
   var old=cwCacheGet(date);
   if(old)cwCleanDraw(old,true);else body.innerHTML='<div class="empty">불러오는 중…</div>';
   cApi('myClean',date).then(function(d){
@@ -825,6 +825,18 @@ function cwClean(date){var body=$('#cwBody');if(date&&date!==CW_DAY)CW_FILT='';d
     if(d.mgr!==undefined&&(d.mgr?'1':'')!==(store('cmgr')||'')){store('cmgr',d.mgr?'1':'');store('chome',d.home||'');$('#cwTabs').remove();cleanerHome(date);return}   // 관리자 청소담당자면 '현황판' 메뉴 추가
     cwCacheSave(d);cwCleanDraw(d,false);
   }).catch(function(e){if(!old)cwErr(e);else{var n=$('#cwStale');if(n)n.innerHTML='<span class="err">새로 받지 못했습니다 — '+esc(errText(e))+'</span>'}})}
+// 앱을 켜 둔 채 두면 배정이 바뀌어도 옛 목록이 남아 있었습니다 — 다시 볼 때, 그리고 보고 있는 동안 3분마다 조용히 새로 받음 (바뀐 것이 있을 때만 다시 그림)
+var CW_AT=0,CW_TODAY='';
+function cwRefresh(gap){var v=$('#vCleaner'),dt=$('#myDate');
+  if(document.hidden||store('role')!=='cleaner'||CTAB!=='clean'||!CW_DATA||!CW_DAY||!v||v.hidden||!dt||document.activeElement===dt||$('#modalRoot').childElementCount||Date.now()-CW_AT<gap)return;
+  var now=ymd(new Date()),date=CW_DAY;CW_AT=Date.now();
+  if(CW_TODAY&&CW_TODAY!==now&&CW_DAY===CW_TODAY){CW_TODAY=now;cwClean(now);return}   // 어제 켜 둔 화면이면 오늘로
+  CW_TODAY=now;
+  cApi('myClean',date).then(function(d){if(CW_DAY!==date||CTAB!=='clean')return;
+    var was=JSON.stringify(cwCacheGet(date)||{});cwCacheSave(d);
+    if(JSON.stringify(d)!==was&&!$('#modalRoot').childElementCount){var y=window.scrollY;cwCleanDraw(d,false);window.scrollTo(0,y)}}).catch(function(){})}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)setTimeout(function(){cwRefresh(20000)},300)});
+setInterval(function(){cwRefresh(170000)},180000);
 var CW_FILT='',CW_DATA=null;   // 청소담당자 화면에서 고른 상태 칩
 function cwLab(x){return x.kind==='공실점검'?'공실 점검':x.kind==='입실준비'?'입실 준비':x.turn?'퇴실→입실':'청소'}
 function cwPass(x){if(!CW_FILT)return true;if(CW_FILT==='남은 것')return !x.done;if(CW_FILT==='완료')return !!x.done;return cwLab(x)===CW_FILT}
