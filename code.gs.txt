@@ -2018,7 +2018,7 @@ function resDupMerge_(allVals, items) {
       it.r = i + 1; it.v = keep; it.dupOf = i + 1;
       try { codeLog_('예약 중복 막음', '', '', ht + ' ' + rm + '호 ' + (nm || String(v[3] || '')) + ' ' + ci + (no ? ' · 예약번호 ' + no : '') + ' → ' + (i + 1) + '행에 합침'); } catch (e) { }
       try {
-        inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+        inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
           '알림', NOTI_WARN_NUM_,
           ['[같은 예약 또 들어옴] 두 줄이 생기지 않게 이미 있는 예약에 합쳤습니다 (빈 칸만 채움)',
             ht + ' ' + rm + '호 · ' + ci + ' 입실 · ' + (nm || String(v[3] || '') || '이름 없음') + (pl ? ' · ' + pl : ''),
@@ -3041,13 +3041,13 @@ function smsDo_(sh, r, kind, force, sent) {
   // 세 열쇠로 봅니다 — 예약키(그 줄) · 예약번호(줄이 바뀌거나 번호가 050→010으로 바뀌어도) · 내용(예약번호가 없는 플랫폼)
   if (!force && (smsBlocked_(S, kk, v) || smsBlocked_(S, nk, v) || smsBlocked_(S, dk, v))) return '';
   if (!force && !telSendable_(v[4])) {   // 02·1644 같은 번호 — '실패'로 쌓으면 6시간마다 메일로 잔소리가 되므로 '보내지 않음'으로 적고 끝낸다
-    var bw = telWhy_(v[4]), bl = Utilities.getUuid().slice(0, 8), bs = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'), bt = telKey_(v[4]);
+    var bw = telWhy_(v[4]), bl = newId_(), bs = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm'), bt = telKey_(v[4]);
     smsLogSheet_().appendRow([bl, bs, key, v[1], String(v[2]), String(v[3] || ''), kind, bt, '보내지 않음', bs, bw, no]);
     [kk, nk, dk].forEach(function (k) { if (k) { S[k] = '보내지 않음'; S['t:' + k] = bt; } });
     return bs + ' 보내지 않음 (' + bw + ')';
   }
   var t = smsPick_(kind, v); if (!t) throw new Error('「문자」 시트에 이 예약(' + v[1] + ' · ' + v[10] + ')에 맞는 「' + kind + '」 문구가 없습니다 (사용 Y).');
-  var text = smsFill_(t, v), lid = Utilities.getUuid().slice(0, 8), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  var text = smsFill_(t, v), lid = newId_(), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
   var to = String(v[4] || '').replace(/\D/g, '');
   var lg = smsLogSheet_(); lg.appendRow([lid, stamp, key, v[1], String(v[2]), String(v[3] || ''), kind, to, '대기', '', '', no]);
   [kk, nk, dk].forEach(function (k) { if (k) { S[k] = '대기'; S['t:' + k] = to; } });
@@ -3214,7 +3214,7 @@ function smsAskScan_() {   // 조건에 맞고 때가 된 당일예약을 '문�
     if (contPrev_(v, rows)) return;   // 연속예약으로 이어 묵는 중이면 당일예약 안내도 묻지 않음
     var t = smsPick_(SMS_ASK_KIND_, v, list); if (!t || !SMS_OFF_[t.base]) return;
     var due = smsDueReg_(t, v); if (!due || now < due) return;
-    add.push([Utilities.getUuid().slice(0, 8), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm'), Utilities.formatDate(due, tz_(), 'yyyy-MM-dd HH:mm'),
+    add.push([newId_(), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm'), Utilities.formatDate(due, tz_(), 'yyyy-MM-dd HH:mm'),
       key, v[1], String(v[2]), String(v[3] || ''), SMS_ASK_KIND_, String(v[4] || '').replace(/\D/g, ''), smsFill_(t, v), '대기', '']);
   });
   if (add.length) ask.getRange(ask.getLastRow() + 1, 1, add.length, 12).setValues(add);
@@ -3336,7 +3336,7 @@ function smsAskDo(pin, id, action, text) {   // action: 'send'(문구를 고쳐 
   var row = v[at - 2], stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
   if (action === 'hold') { sh.getRange(at, 11, 1, 2).setValues([['보류', stamp]]); return { ok: true, result: '보류' }; }
   var body = String(text == null || String(text).trim() === '' ? row[9] : text);
-  var lid = Utilities.getUuid().slice(0, 8);
+  var lid = newId_();
   smsLogSheet_().appendRow([lid, stamp, row[3], row[4], String(row[5]), String(row[6] || ''), row[7], String(row[8]), '대기', '', '']);
   try {
     var sr = smsSendRaw_(row[8], body, { col: 'log:' + lid });
@@ -3555,7 +3555,7 @@ function cwStale_() {
   if (chg.length) {
     try { codeLog_('자동', '', '', '예약에 맞춰 청소배정 구분 고침 ' + chg.length + '건 (' + chg.join(' / ') + ')'); } catch (e) { }
     try {
-      inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', NOTI_WARN_NUM_,
+      inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', NOTI_WARN_NUM_,
         ['[청소배정 맞춤] 배정한 뒤 예약이 바뀌어 할 일이 달라진 ' + chg.length + '건을 고쳤습니다 (담당자는 그대로)'].concat(chg.slice(0, 20).map(function (t) { return '  · ' + t; })).join('\n'),
         '', '', '', '', '예약이 바뀐 청소배정']);
     } catch (e) { }
@@ -3572,7 +3572,7 @@ function cwStale_() {
   if (hold) lines.push('→ 청소배정에서 그 날짜를 열어 확인하고 [저장]을 누르면 정리됩니다.');
   try { codeLog_('자동', '', '', (hold ? '예약과 안 맞는 청소배정 (지우지 않음) ' : '예약이 바뀐 청소배정 정리 — 지움 ') + del.length + '건 (' + del.map(function (x) { return x.tag; }).join(' / ') + ')'); } catch (e) { }
   try {
-    inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
       '알림', NOTI_WARN_NUM_, lines.join('\n'), '', '', '', '', '예약이 바뀐 청소배정']);
   } catch (e) { }
   return hold ? { del: [], hold: del, fix: chg } : { del: del, hold: [], fix: chg };
@@ -3582,7 +3582,7 @@ function cwKeepWarn_(keep) {   // 완료 도장이 찍힌 청소는 지우지 �
   keep.slice(0, 20).forEach(function (x) { lines.push('  · ' + x); });
   lines.push('→ 예약이 취소됐지만 담당자가 완료로 눌러 두었습니다. 모르고 다녀왔을 수 있으니 앱이 지우지 않았습니다.');
   lines.push('→ 수당을 주지 않으려면 청소배정에서 그 줄의 담당자를 지우고 저장해 주세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', NOTI_WARN_NUM_, lines.join('\n'), '', '', '', '', '취소된 예약의 청소']);
 }
 function contMark_(savedRows, all) {
@@ -3663,7 +3663,7 @@ function smsLateScan_() {
         if (smsMatch_(t, v) < 0) return;
         if (smsPick_(k, v, list) !== t) return;             // 같은 종류가 여럿이면 고른 것만
         if (t.sdOff && smsSameDay_(v)) return;
-        add.push([Utilities.getUuid().slice(0, 8), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm'),
+        add.push([newId_(), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm'),
           '늦은 입력 (' + ci + ' 입실)', key, v[1], String(v[2]), String(v[3] || ''), k,
           String(v[4] || '').replace(/\D/g, ''), smsFill_(t, v), '대기', '']);
         had[key + '|' + k] = 1;
@@ -3775,10 +3775,16 @@ function gwStuckWarn_() {
   });
   if (bad.length > 15) lines.push('· 외 ' + (bad.length - 15) + '건');
   lines.push('→ 급하면 손님에게 직접 연락해 주세요. 발송 폰의 객실알람 앱을 열어 보고, 안 나갔으면 관리 → 문자 설정에서 [실패한 문자 다시 보내기]를 누르세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '문자 발송 확인']);
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '문자 발송 확인']);
   p.setProperty('GW_WARNED', keep.join(','));
   try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '[객실관리] 손님이 못 받았을 수 있는 문자 ' + bad.length + '건', lines.join('\n')); } catch (e) { }
   return bad.length;
+}
+// 시트에 적는 8자리 번호표. 숫자뿐이거나 '3309e045'처럼 지수로 읽히는 값은 시트가 숫자로 바꿔(3.309E+48 · 앞의 0도 사라짐)
+// 발송 결과를 적을 때 그 줄을 못 찾아 문자기록이 '대기'에 멈췄다 (1903호 minjung kim 2026-12-30). 그런 값은 첫 글자를 영문으로 바꾼다.
+function newId_() {
+  var id = Utilities.getUuid().slice(0, 8);
+  return /^\d+(e\d+)?$/i.test(id) ? 'a' + id.slice(1) : id;
 }
 function gwSheet_() {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('문자대기');
@@ -3786,7 +3792,7 @@ function gwSheet_() {
   return sh;
 }
 function gwEnqueue_(to, text, meta) {
-  var sh = gwSheet_(), id = Utilities.getUuid().slice(0, 8), now = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
+  var sh = gwSheet_(), id = newId_(), now = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss');
   sh.appendRow([id, now, to, text, '대기', '', '', '', meta.r || '', typeof meta.col === 'string' ? meta.col : meta.col ? meta.col + '|' + (meta.id || '') : '']);
   fcmWake_('sms');   // 발송 폰을 바로 깨움 (설정이 없으면 아무 일도 안 함)
 }
@@ -3980,7 +3986,7 @@ function gwDone(token, results) {
   var lock = LockService.getScriptLock();
   try { lock.waitLock(30000); }
   catch (e) {   // 다른 작업이 시트를 쓰는 중 — 버리지 않고 적어 두었다가 다음 확인 때 반영 (예전에는 버려서 보낸 문자가 '전송중'에 남았습니다)
-    try { PropertiesService.getScriptProperties().setProperty('GW_DONE_' + Utilities.getUuid().slice(0, 8), JSON.stringify(results || [])); return { ok: true, later: true }; }
+    try { PropertiesService.getScriptProperties().setProperty('GW_DONE_' + newId_(), JSON.stringify(results || [])); return { ok: true, later: true }; }
     catch (e2) { return { ok: false, busy: true }; }
   }
   try { return gwDoneRun_(results); } finally { lock.releaseLock(); }
@@ -4090,7 +4096,7 @@ function gwInboxRun_(items) {   // 자물쇠를 쥔 채로 부름
     if (!inboxKeep_(it, g, p)) return;   // 손님·예약 관련 아닌 문자는 저장·전달 안 함
     if (blk.indexOf(from) >= 0) return;   // '이 번호 저장 안 함'으로 막은 번호
     var dk = inboxKey_(at, from, it.text); if (seen[dk]) return; seen[dk] = 1;
-    rows.push([Utilities.getUuid().slice(0, 8), at, kind, from, String(it.text || ''), g ? g.hotel : '', g ? g.room : '', g ? g.name : '', '', '']);
+    rows.push([newId_(), at, kind, from, String(it.text || ''), g ? g.hotel : '', g ? g.room : '', g ? g.name : '', '', '']);
     var ni = it.type === 'call' ? null : notiParseSms_(it.text);
     if (ni) regs.push({ it: ni, at: it.at ? +it.at : Date.now(), from: from, text: String(it.text || '') });   // 떠나요 빅딜 예약 문자
     if (fwd && viaApp) {   // 주 폰으로 전달: '[문의] 써밋베이 1908 유재옥 01012345678: 내용'
@@ -4121,7 +4127,7 @@ function gwSmsReg_(regs) {
 }
 function inboxRow_(to, text, note) {   // 문자함에 넣을 '보냄' 한 줄 — 읽음 칸은 비워 두어 관리자가 확인할 때까지 숫자에 들어감
   var g = guestOf_(to);
-  return [Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), '보냄', telKey_(to), text,
+  return [newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), '보냄', telKey_(to), text,
     g ? g.hotel : '', g ? g.room : '', g ? g.name : '', '', note || ''];
 }
 function inboxLog_(to, text, note) { inboxSheet_().appendRow(inboxRow_(to, text, note)); }   // 자물쇠 없이도 부르므로 한 줄 붙이기(appendRow)를 쓴다 — 줄이 겹쳐 써지지 않게
@@ -4199,7 +4205,7 @@ function smsFwdOwner(pin, id, text, send) {   // 관리자: 문자함의 손님 
   var past = /소유주전달/.test(String(v[9] || ''));
   if (!send) return { ok: true, to: telShow_(to), hotel: hotel, room: room, name: name, text: body, done: past };
   var c = smsCfg_(); if (!c.on || !smsReady_(c)) throw new Error('문자 발송이 꺼져 있습니다. 관리 → 문자 설정을 확인하세요.');
-  var lid = Utilities.getUuid().slice(0, 8), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
+  var lid = newId_(), stamp = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm');
   smsLogSheet_().appendRow([lid, stamp, 'ibx:' + id, hotel, room, name, '소유주전달', telKey_(to), '대기', '', '']);
   var sr;
   try { sr = smsSendRaw_(to, body, { col: 'log:' + lid }); if (!(sr && sr.queued)) smsLogSet_(lid, '발송', ''); }
@@ -4244,7 +4250,7 @@ function smsFailWarn_(fails) {   // 문자함 「알림」 + 메일 (6시간에 
     lines.push('→ 발송 폰의 객실알람 앱에 「전화」 권한이 없을 때 나는 오류입니다. 폰 설정 → 애플리케이션 → 객실알람 → 권한에서 전화를 허용해 주세요.');
   fails.slice(-10).forEach(function (f) { lines.push('· ' + f.at + ' · ' + f.to + ' · ' + f.what); });
   lines.push('→ 고친 뒤 관리 → 문자 설정에서 [실패한 문자 다시 보내기]를 누르세요.');
-  try { inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  try { inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '문자 발송 실패']); } catch (e) { }
   try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), '[객실관리] 문자 발송 실패 ' + fails.length + '건', lines.join('\n')); } catch (e) { }
 }
@@ -5224,7 +5230,7 @@ function syncAirbnb_(back) {
       if (need > rv.getMaxRows()) rv.insertRowsAfter(rv.getMaxRows(), need - rv.getMaxRows());
       rv.getRange(r0, 3, fresh.length, 1).setNumberFormat('@');
       rv.getRange(r0, 1, fresh.length, 8).setValues(fresh.map(function (n) {
-        return ['AB-' + (n.e.code || Utilities.getUuid().slice(0, 8)), n.h, n.r, '', n.e.phone4 ? '뒤4자리 ' + n.e.phone4 : '', '', parseDate_(n.e.ci), parseDate_(n.e.co)];
+        return ['AB-' + (n.e.code || newId_()), n.h, n.r, '', n.e.phone4 ? '뒤4자리 ' + n.e.phone4 : '', '', parseDate_(n.e.ci), parseDate_(n.e.co)];
       }));
       rv.getRange(r0, 10, fresh.length, 2).setValues(fresh.map(function () { return [2, 'ABNB']; }));
       rv.getRange(r0, 22, fresh.length, 1).setValues(fresh.map(function (n) {   // '자동등록'이 들어가야 화면의 자동등록 칩·목록에 잡힘
@@ -5373,7 +5379,7 @@ function syncWarn_(zero, dupUrl, stamp) {
     zero.slice(0, 12).forEach(function (x) { lines.push('  · ' + x.replace('|', ' ') + '호'); });
     lines.push('→ 「달력에서 사라짐」을 찍지 않고 보류했습니다. 관리 → 달력연결에서 그 호실의 iCal 주소를 다시 복사해 주세요.');
   }
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '달력 주소 확인']);
 }
 // 달력에서 사라진 예약 — 처음 사라진 차례에는 「달력에서 사라짐 · 취소 확인 필요」만 찍고 문자함에 알립니다(goneWarn_).
@@ -5416,7 +5422,7 @@ function goneCancel_(list, stamp) {
     lines.push('  · ' + x.h + ' ' + x.room + '호 ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)');
   });
   lines.push('→ 다른 플랫폼에서 막아 둔 날짜를 풀어 주세요. 잘못 취소된 것이면 예약검색에서 취소일을 지우면 되돌아갑니다.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '자동 취소']);
   return done.length;
 }
@@ -5480,14 +5486,14 @@ function goneHoldWarn_(list) {
   var lines = ['[자동 취소 보류] 달력에서 사라진 예약이 ' + list.length + '건이나 됩니다 — 달력 주소가 바뀌었을 수 있어 취소하지 않았습니다'];
   list.slice(0, 12).forEach(function (x) { lines.push('  · ' + x.h + ' ' + x.room + '호 ' + x.ci + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)'); });
   lines.push('→ 관리 → 달력연결에서 주소를 확인해 주세요. 정말 취소된 것이면 예약검색에서 취소해 주세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '자동 취소 보류']);
 }
 function goneBackWarn_(list) {
   var lines = ['[취소 되돌리기 확인] 자동 취소한 예약이 달력에 다시 나타났습니다 ' + list.length + '건'];
   list.slice(0, 12).forEach(function (x) { lines.push('  · ' + x.h + ' ' + x.room + '호 ' + x.ci + '~' + x.co + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)'); });
   lines.push('→ 플랫폼에서 살아 있는 예약이면 예약검색에서 취소일을 지워 되돌리고, 방을 다시 막아 주세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '취소 되돌리기 확인']);
 }
 function goneWarn_(list) {
@@ -5497,7 +5503,7 @@ function goneWarn_(list) {
     lines.push('  · ' + x.h + ' ' + x.room + '호 ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)');
   });
   lines.push('→ 1시간 뒤 다음 확인 때도 달력에 없으면 자동으로 취소하고 방풀기 확인을 붙입니다. 그 전에 플랫폼에서 확인해 보세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), '', '', '', '', '취소 확인 필요']);
 }
 // 「달력에서 사라짐」이 찍혔는데 **아직 취소도 안 되고 입실일도 지나지 않은** 예약. 아침 브리핑이 매일 올립니다.
@@ -5522,7 +5528,7 @@ function syncInbox_(fresh) {
   if (fresh.length > 20) lines.push('… 그 밖 ' + (fresh.length - 20) + '건');
   var sOff = fresh.every(function (n) { return saleOffHotel_(n.h); });   // 판매금액을 알 수 없는 호텔(마리나베이)이면 채우라고 하지 않음
   lines.push('→ ' + (sOff ? '이름·인원이' : '이름·인원·판매금액이') + ' 비어 있습니다. 새 예약 화면 [🔔 확인할 자동등록]에서 채워 주세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', SYNC_INBOX_NUM_, lines.join('\n'), fresh.length === 1 ? fresh[0].h : '', fresh.length === 1 ? String(fresh[0].r) : '', '', '', '달력 자동등록']);
 }
 
@@ -6012,7 +6018,7 @@ function notiWarn_(it, r, at) {
     : cx ? '→ 놀에서 취소된 예약입니다. 예약검색에서 위 호실·날짜를 찾아 취소해 주세요. (그 예약이 이미 취소돼 있으면 그냥 두셔도 됩니다)'
     : /날짜|퇴실일/.test(String(r.result)) ? '→ 예약검색에서 그 예약을 열어 날짜를 맞춰 주세요.'
     : r.dup ? '→ 예약검색에서 그 호실·날짜를 확인하고, 맞으면 손으로 넣으세요.' : '→ 새 예약 화면에서 손으로 넣으세요.');
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(at || Date.now()), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(at || Date.now()), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', NOTI_WARN_NUM_, lines.join('\n'), r.hotel || '', String(r.room || it.room || ''), it.name || '', '', yp ? '떠나요 환불 승인 필요' : al ? '같은 손님 두 호실 확인' : cx ? '취소 확인 필요' : '자동등록 경고']);
 }
 // ── 입실 점검: 비고에 적힌 호실과 실제 배정된 호실이 다르면 문자함으로 알림 (손님에게 잘못 안내하는 일을 막음)
@@ -6059,7 +6065,7 @@ function roomChk_(from, to) {
       (String(v[3] || '') || '이름 없음') + (v[4] ? ' ' + v[4] : '') + ' · ' + (v[10] || '') + (v[50] ? ' · 예약번호 ' + v[50] : ''),
       '비고: ' + String(v[21] || '').slice(0, 120),
       '→ 손님에게 안내할 호실을 확인하세요. 호실을 옮겼다면 비고를 고쳐 주세요.'].join('\n');
-    ib.appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    ib.appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
       '알림', NOTI_WARN_NUM_, txt, hotel, want, v[3] || '', '', mark]);
     n++;
   });
@@ -6208,7 +6214,7 @@ function chatAdd_(room, who, name, text, opt) {
   if (!text) throw new Error('보낼 내용을 쓰세요.');
   if (text.length > 2000) text = text.slice(0, 2000);
   var sh = chatSheet_();
-  sh.appendRow([String(opt.id || Utilities.getUuid().slice(0, 8)), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), room, who, String(name || ''), text,
+  sh.appendRow([String(opt.id || newId_()), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'), room, who, String(name || ''), text,
     who === '관리자' ? 'Y' : '', who === '관리자' ? '' : 'Y']);
   if (who === '관리자' && !opt.noSms) { try { chatSms_(room); } catch (e) { } }   // 상대에게 '새 메시지' 문자 (설정이 켜져 있을 때, 1시간에 한 번)
   return { ok: true };
@@ -6422,7 +6428,7 @@ function nolScan_(alertOnly, withDone) {
       out.shut.push({ hotel: hotel, room: r.room, ci: r.ci, co: r.co, guest: String(r.v[3] || ''), no: String(r.v[50] || '') });
       var mk = '놀열림:' + hotel + '|' + r.room + '|' + r.ci;
       if (seen[mk]) return; seen[mk] = 1;
-      add.push([Utilities.getUuid().slice(0, 8), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', NOTI_WARN_NUM_,
+      add.push([newId_(), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', NOTI_WARN_NUM_,
         ['[놀 달력 대조] 안 파는 방인데 놀 예약이 들어왔습니다', hotel + ' ' + r.room + '호',
           '우리 장부: ' + md(r.ci) + '~' + md(r.co) + ' ' + (String(r.v[3] || '') || '이름 없음') + (r.v[50] ? ' · 예약번호 ' + r.v[50] : ''),
           '객실 설정이 「놀 당분간 안 팜」인데 예약이 들어왔습니다. 방막기가 풀린 것 같습니다.',
@@ -6463,7 +6469,7 @@ function nolScan_(alertOnly, withDone) {
         out.over.push({ hotel: hotel, name: nm, room: r.room, ci: r.ci, co: r.co, guest: String(r.v[3] || ''), no: String(r.v[50] || '') });
         var mark = '놀취소:' + hotel + '|' + nm + '|' + r.ci;
         if (seen[mark]) return; seen[mark] = 1;
-        add.push([Utilities.getUuid().slice(0, 8), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', NOTI_WARN_NUM_,
+        add.push([newId_(), Utilities.formatDate(now, tz_(), 'yyyy-MM-dd HH:mm:ss'), '알림', NOTI_WARN_NUM_,
           ['[놀 달력 대조] 놀에서는 빈 방인데 우리 장부에는 예약이 있습니다', hotel + ' ' + r.room + '호 · ' + nm,
             '우리 장부: ' + md(r.ci) + '~' + md(r.co) + ' ' + (String(r.v[3] || '') || '이름 없음') + (r.v[50] ? ' · 예약번호 ' + r.v[50] : ''),
             '놀 달력: 그 기간이 모두 예약 가능으로 보입니다',
@@ -6812,7 +6818,7 @@ function randFreshText_(fresh, v) {
 }
 function randInbox_(txt, list) {
   var one = list.length === 1 ? list[0] : null;
-  inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+  inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
     '알림', '랜덤배정', txt, one ? one.h : '', one ? one.room : '', one ? one.name : '', '', '랜덤배정']);
 }
 // 가린 이름 맞추기 — 저장 단계의 중복 막기(saveRowsRun_)와 알림 자동등록(notiReg_)이 같은 규칙을 씁니다
@@ -7023,7 +7029,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2026-12-31.d4b81f36';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2026-12-31.7c3e90ab';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -7424,7 +7430,7 @@ function rtTick() {   // 매일 아침: 새로 '빈 방 없음'·'남은 방 1�
     });
     p.setProperty('RT_SENT', JSON.stringify(keep));
     if (!add.length) return { n: 0 };
-    inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
       '알림', '객실타입', ['[객실타입 빈 방] ' + add.length + '건'].concat(add.slice(0, 30)).join('\n'), '', '', '', '', '객실타입 점검']);
     return { n: add.length };
   } catch (e) { return { err: String(e && e.message || e) }; }
@@ -7456,7 +7462,7 @@ function occTick() {   // 매일 아침: 새로 80%·90%를 넘은 날만 문자
     });
     p.setProperty('OCC_SENT', JSON.stringify(keep));   // 지난 날짜는 저절로 빠짐
     if (!add.length) return { n: 0 };
-    inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
       '알림', '만실', ['[만실 알림] ' + add.length + '건'].concat(add.slice(0, 20)).join('\n'), '', '', '', '', '만실 주의']);
     return { n: add.length };
   } catch (e) { return { err: String(e && e.message || e) }; }
@@ -7502,7 +7508,7 @@ function weekTick() {
       var h = String(x[0] || '').trim(); if (!h) return;
       try {
         var a = weekStats_(h, notiAdd_(t0, -7), notiAdd_(t0, -1)), b = weekStats_(h, t0, notiAdd_(t0, 13));
-        inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+        inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
           '알림', '주간', weekText_(h, a, b), h, '', '', '', '주간 요약']);
       } catch (e) { }
     });
@@ -7921,7 +7927,7 @@ function briefTick() {   // 매일 아침 트리거 — 챙길 일이 있는 날
     p.setProperty('BRIEF_AT', d.date);
     var txt = briefText_(d);
     try { MailApp.sendEmail(Session.getEffectiveUser().getEmail(), briefSubject_(d), txt); } catch (e) { }
-    inboxSheet_().appendRow([Utilities.getUuid().slice(0, 8), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+    inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
       '알림', '브리핑', txt, '', '', '', '', '아침 브리핑']);
     return { n: 1, todo: d.todo };
   } catch (e) { return { err: String(e && e.message || e) }; }
