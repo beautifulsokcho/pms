@@ -575,7 +575,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2027-01-01a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2027-01-01b';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -854,7 +854,7 @@ function cwSnap(btn){btn.disabled=true;toast('그림을 만드는 중…');var d
   loadScript(H2C).then(function(){var box=document.createElement('div'),pg=cwSheetEl();box.className='snapmode';box.style.cssText='position:fixed;left:-30000px;top:0;background:#fff';pg.style.width='660px';box.appendChild(pg);document.body.appendChild(box);
     return html2canvas(pg,{scale:2,backgroundColor:'#ffffff'}).then(function(cv){box.remove();var n='청소_'+d.name+'_'+d.date;snapPick([{cv:cv,file:n+'.jpg',label:n}])},function(e){box.remove();throw e})
   }).catch(function(e){toast('그림을 만들지 못했습니다: '+(e&&e.message||e))}).then(function(){btn.disabled=false})}
-function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;cwSort(d.items);
+function cwCleanDraw(d,stale){var body=$('#cwBody');CW_DATA=d;d.items.forEach(function(x){x.towel=dayTowel(x.hotel,x.room,d.date,x.towel)});cwSort(d.items);
     $('#status').textContent=d.name+'님';
     CW_CARD={};d.items.forEach(function(x){if(x.card)CW_CARD[d.date+'|'+x.hotel+'|'+x.room]=x.card});   // 카드를 미리 받아 둠
     var sum=function(k){return d.items.reduce(function(a,x){return a+(Number(x[k])||0)},0)},tw=sum('towel'),wa=sum('water');
@@ -2929,6 +2929,7 @@ function cleanTasks(){
     t.towel=nx?(!isBlank(nx[R.towelM])?nx[R.towelM]:isBlank(nx[R.towel])?towelCount(p[0],nx[R.ppl],nx[R.n]):nx[R.towel]):'';
     t.water=nx?(!isBlank(nx[R.waterM])?nx[R.waterM]:isBlank(nx[R.water])?waterCount(p[0],nx[R.ppl]):nx[R.water]):'';
     if(!nx){var hd=roomDefault(p[0],p[1]);t.towel=hd.towel;t.water=hd.water;t.def=true}   // 5일 안 입실 예약이 없으면 호텔 기본 수량
+    t.towel=dayTowel(p[0],p[1],d,t.towel);
     t.rec=done.find(function(r){return r.v[2]===p[0]&&String(r.v[3])===p[1]});
     // 구분수동(6열)이 빈칸이면 '인원으로 자동'이라는 뜻입니다 — 배정한 뒤에 예약 인원이 바뀌어도 지금 인원으로 다시 셉니다.
     // (전에는 빈칸이면 아무것도 안 붙어, 2명일 때 배정해 둔 방이 3명으로 바뀌어도 「교체필요」가 안 떴습니다)
@@ -2952,7 +2953,7 @@ function cleanTasks(){
       var rec=rows('청소실적').find(function(r){return r.v[0]===d&&r.v[2]===hh&&String(r.v[3])===String(b2.room)});
       if(!VAC&&!rec)return;
       if(rec&&!st2.cleaner)st2.cleaner=rec.v[1]||'';
-      list.push({hotel:hh,room:String(b2.room),key:k,type:'vac',towel:hd.towel,water:hd.water,def:true,st:st2,rec:rec||null,vac:true});
+      list.push({hotel:hh,room:String(b2.room),key:k,type:'vac',towel:dayTowel(hh,b2.room,d,hd.towel),water:hd.water,def:true,st:st2,rec:rec||null,vac:true});
     })});
   }
   return list.sort(function(a,b){var o={miss:-1,turn:0,out:0,in:1,vac:2},dir=$('#cSort').value==='desc'?-1:1;return o[a.type]-o[b.type]||dir*a.room.localeCompare(b.room,'ko',{numeric:true})});
@@ -2975,7 +2976,8 @@ function prepShort(t,d){var n=t.inn;if(!n||t.def)return '';
   if(prev){var pc=prev[R.co],lim=addDays(pc,5);
     var base=mine.filter(function(v){return v[R.ci]>=pc&&v[R.ci]<=lim&&v!==prev&&(!v[R.booked]||v[R.booked]<=pc)&&(!v[R.cancel]||v[R.cancel]>pc)})   // 청소할 때 알고 있던 예약
       .sort(function(a,b){return String(a[R.ci]).localeCompare(String(b[R.ci]))})[0];
-    if(base){pt=twOf(t.hotel,base);pw=waOf(t.hotel,base)}}
+    if(base){pt=twOf(t.hotel,base);pw=waOf(t.hotel,base)}
+    pt=dayTowel(t.hotel,t.room,pc,pt)}   // 수건을 똑같이 맞춘 날 청소했으면 그 수량이 들어 있음
   var a=Math.max(0,(Number(t.towel)||0)-pt),b=Math.max(0,(Number(t.water)||0)-pw);
   return [a?'수건 '+a+'장':'',b?'물 '+b+'개':''].filter(Boolean).join(' ')+(a||b?' 추가':'')}
 var VAC=!CMGR&&store('cVac')==='Y';   // 매니저 화면에는 공실점검 단추가 없습니다
@@ -3168,7 +3170,7 @@ function boardRows(h,d,ts){
     var st=stay?'재실':out?'청소':inn?'입실':(isSelf(h,rm)?'자가':'공실');
     var ownUse=function(v){return v&&(v[R.plat]==='개인예약')};
     var row={room:rm,st:st,cls:BST[st]+((stay&&ownUse(stay))||(st==='입실'&&ownUse(inn))?' b-own':''),task:t,owner:t?ownerCleans(t):isOwnerClean(h,rm)};   // 소유주 직접 청소 객실
-    if(st!=='재실'){var hd=roomDefault(h,rm);row.towel=next?tw(next):hd.towel;row.water=next?wa(next):hd.water}
+    if(st!=='재실'){var hd=roomDefault(h,rm);row.towel=dayTowel(h,rm,d,next?tw(next):hd.towel);row.water=next?wa(next):hd.water}
     row.nIn=next?(next[R.ci]===d?'오늘':mmdd(next[R.ci])):'기본';row.nPpl=next?next[R.ppl]:'';row.nN=next?next[R.n]:'';
     var prev=stay||out;row.pOut=stay?'('+mmdd(stay[R.co])+')':out?'오늘':'기본';row.pPpl=prev?prev[R.ppl]:'';row.pN=stay?stay[R.n]:'';   // 재실=퇴실일·인원·박수, 청소=오늘·퇴실 인원
     row.prep=inn&&Number(inn[R.ppl])>=3?'일반이불':'';
@@ -3222,6 +3224,10 @@ $('#cBoard').addEventListener('input',function(e){var el=e.target;if(!el.classLi
 $('#cVac').addEventListener('click',function(){VAC=!VAC;store('cVac',VAC?'Y':'');vacBtn();renderClean()});
 setTimeout(vacBtn,0);
 $('#cAll').addEventListener('change',function(){var c=this.value;if(!c)return;cleanTasks().forEach(function(t){if(!t.st.cleaner&&!ownerCleans(t))t.st.cleaner=c});this.value='';renderClean()});   // 미배정 객실 모두 이 담당자로 (저장은 [저장])
+// 날짜를 정해 수건을 똑같이 맞추는 날 (인원·박수·공실과 관계없이) — 오빠 요청 2027-01-01: 마리나베이 1/2·1/3만 10장, 716호(투베드)는 호텔 공지대로 20장
+//  서버 code.gs의 TOWEL_DAY_와 같은 값. 지난 날짜는 그대로 두어야 그날 지시서를 다시 뽑아도 같습니다
+var TOWEL_DAY={'마리나베이':{days:['2027-01-02','2027-01-03'],n:10,rooms:{'716':20}}};
+function dayTowel(h,rm,d,n){var x=TOWEL_DAY[h];return x&&x.days.indexOf(d)>=0?(x.rooms[String(rm)]||x.n):n}
 // 호텔별 기본 세팅 수량 (호텔 Q·R열, 비어 있으면 2명 2박 기준 계산)
 // 객실별 기본 세팅(객실 AB 수건·AC 물) → 없으면 호텔 기본
 function roomDefault(h,rm){var r=roomRow(h,rm),hd=hotelDefault(h);if(!r)return hd;
