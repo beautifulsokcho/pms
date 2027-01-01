@@ -7093,7 +7093,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2027-01-01.7d2a90be';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2027-01-01.3e8f51ac';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -7746,8 +7746,12 @@ function briefCalOn() {   // Apps Script 편집기에서 한 번 실행: 캘린�
   return c ? '달력 준비됨 · ' + c.getName() + ' · ' + c.getId() : '달력을 만들지 못했습니다';
 }
 // 날짜를 정해 수건을 똑같이 맞추는 날 — 화면 index.html의 TOWEL_DAY와 같은 값 (아침 브리핑의 세팅 합계용)
-var TOWEL_DAY_ = { '마리나베이': { days: ['2027-01-02', '2027-01-03'], n: 10, rooms: { '716': 20 } } };
-function dayTowel_(h, rm, d, n) { var x = TOWEL_DAY_[h]; return x && x.days.indexOf(d) >= 0 ? (x.rooms[String(rm).trim()] || x.n) : n; }
+var TOWEL_DAY_ = { '마리나베이': { days: ['2027-01-02', '2027-01-03'], n: 10, rooms: { '716': 20 }, turn: { '2027-01-02': 2.5 } } };
+function dayTowel_(h, rm, d, n, tn) {   // tn = 그날 퇴실·입실이 같이 있는 방이면 [입실 인원, 박수]
+  var x = TOWEL_DAY_[h]; if (!x || x.days.indexOf(d) < 0) return n;
+  if (tn && x.turn[d] && Number(tn[1])) return Math.min(24, Math.round(Math.max(2, Number(tn[0]) || 0) * Number(tn[1]) * x.turn[d]));
+  return x.rooms[String(rm).trim()] || x.n;
+}
 function briefData_() {
   var ss = SpreadsheetApp.getActive(), tz = tz_(), now = new Date();
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
@@ -7766,12 +7770,14 @@ function briefData_() {
   try {
     var rv = ss.getSheetByName('예약'), lr = rv ? rv.getLastRow() : 1;
     var v = lr > 1 ? rv.getRange(2, 1, lr - 1, Math.min(56, rv.getMaxColumns())).getValues() : [];   // 56열(랜덤배정 안내 수정 확인)까지
+    var outDay = {};   // 오늘 퇴실이 있는 방
+    v.forEach(function (x) { if (x[7] && !x[23] && mailYmd_(x[7]) === today) outDay[x[1] + '|' + String(x[2]).trim()] = 1; });
     v.forEach(function (x) {
       if (!x[6]) return;
       var ci = mailYmd_(x[6]), co = mailYmd_(x[7]), cx = x[23] ? mailYmd_(x[23]) : '';
       if (!cx) {
         if (ci === today) {
-          var o = hot(x[1]), pp = Number(x[9]) || 0, tw = dayTowel_(x[1], x[2], today, Number(x[25]) || 0), wa = Number(x[26]) || 0;
+          var o = hot(x[1]), pp = Number(x[9]) || 0, tw = dayTowel_(x[1], x[2], today, Number(x[25]) || 0, outDay[x[1] + '|' + String(x[2]).trim()] ? [x[9], x[8]] : null), wa = Number(x[26]) || 0;
           d.inN++; d.ppl += pp; d.towel += tw; d.water += wa;
           o.inN++; o.ppl += pp; o.towel += tw; o.water += wa;
           o.ins.push(x[2] + '호 · ' + (String(x[3] || '').trim() || '이름없음') + ' · ' + pp + '인 ' + (Number(x[8]) || 0) + '박' + (x[10] ? ' · ' + x[10] : '')
