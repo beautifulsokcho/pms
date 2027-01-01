@@ -3458,6 +3458,8 @@ function cwCancel_(rows, res) {
         var who = String(c[1] || '').trim(); if (!who) return;   // 미배정 줄은 건드릴 것이 없습니다
         var tag = h + ' ' + rm + '호 ' + day + ' ' + who;
         hit[row] = 1;
+        // 완료를 눌렀어도 입실준비·공실점검은 수당이 0원이라 정할 것이 없습니다 — 기록만 두고 알리지 않음 (2027-01-01 마리나베이 533호)
+        if (String(c[12] || '').trim() && /^(입실준비|공실점검)$/.test(String(c[5] || '').trim() || String(c[6] || '').trim())) return;
         if (String(c[12] || '').trim()) { keep.push(tag + ' (완료 ' + String(c[12]).trim() + ')'); return; }
         try { cwBlank_(cw, row); del.push(tag); } catch (e) { }
       });
@@ -5455,6 +5457,62 @@ function goneSweep_() {
   if (n) codeLog_('자동', '', '', '달력에서 사라진 예약 자동 취소 ' + n + '건: ' + list.map(function (x) { return x.h + ' ' + x.room + ' ' + x.ci + ' ' + x.name; }).join(' / '));
   return n;
 }
+// 입실일이 지난(묵는 중인) 에어비앤비 예약이 달력에서 없어졌으면 문자함에 **알리기만** 합니다 (codeTick, 1시간).
+// 2027-01-01 마리나베이 533호: 노쇼 손님이 입실 다음 날 취소했는데, 달력 확인은 입실일이 지난 예약을 보지 않아
+// 아무 알림 없이 새 예약과 겹쳤습니다(청소 목록 19 · 칩 18). 이미 묵고 있는 손님일 수 있어 자동 취소는 하지 않습니다.
+// 호실을 손으로 옮긴 예약은 다른 호실 달력에 있으므로, 그 호실 달력에 없을 때만 나머지 달력까지 모두 찾아봅니다.
+function goneStay_() {
+  var ss = SpreadsheetApp.getActive(), cal = ss.getSheetByName('달력연결'), rv = ss.getSheetByName('예약');
+  if (!cal || !rv || cal.getLastRow() < 2 || rv.getLastRow() < 2) return 0;
+  var today = Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), p = PropertiesService.getScriptProperties();
+  var links = cal.getRange(2, 1, cal.getLastRow() - 1, 5).getValues().filter(function (l) {
+    return String(l[0]).trim() && String(l[1]).trim() && String(l[3]).trim() && l[4] !== 'N';
+  }).map(function (l) { return { key: String(l[0]).trim() + '|' + String(l[1]).trim(), url: String(l[3]).trim() }; });
+  var has = {}; links.forEach(function (l) { has[l.key] = 1; });
+  var stay = [];
+  rv.getRange(2, 1, rv.getLastRow() - 1, Math.min(55, Math.max(29, rv.getMaxColumns()))).getValues().forEach(function (w, i) {
+    if (!w[27] || w[23] || !abnbRow_(w)) return;
+    var ci = fmt_(w[6]), co = fmt_(w[7]); if (!ci || !co || ci >= today || co <= today) return;   // 어제까지 입실, 내일 이후 퇴실
+    var key = String(w[1]) + '|' + (String(w[54] || '').trim() || String(w[2]).trim());
+    if (!has[key]) return;
+    stay.push({ r: i + 2, key: key, h: w[1], room: String(w[2]).trim(), name: String(w[3] || ''), ci: ci, co: co, code: String(w[27]).trim().toUpperCase() });
+  });
+  var said = String(p.getProperty('GONE_STAY_') || '').split(',').filter(function (c) { return stay.some(function (x) { return x.code === c; }); });
+  var look = stay.filter(function (x) { return said.indexOf(x.code) < 0; }), codes = {}, bad = {}, allOk = true;
+  var read = function (ls) {
+    for (var c = 0; c < ls.length; c += 20) {
+      var part = ls.slice(c, c + 20);
+      UrlFetchApp.fetchAll(part.map(function (l) { return { url: l.url, muteHttpExceptions: true, followRedirects: true }; })).forEach(function (r, n) {
+        var t = r.getResponseCode() === 200 ? String(r.getContentText()) : '';
+        if (t.indexOf('BEGIN:VCALENDAR') < 0) { bad[part[n].key] = 1; allOk = false; return; }
+        parseIcs_(t).forEach(function (e) { if (e.code) codes[e.code.toUpperCase()] = 1; });
+      });
+    }
+  };
+  var gone = function (x) { return !codes[x.code]; };
+  if (look.length) {
+    var mine = function (l) { return look.some(function (x) { return x.key === l.key; }); };
+    read(links.filter(mine));
+    look = look.filter(gone).filter(function (x) { return !bad[x.key]; });   // 못 읽은 달력은 다음 차례에
+    if (look.length) {
+      read(links.filter(function (l) { return !mine(l); }));
+      look = look.filter(gone);
+    }
+  }
+  if (look.length) {
+    var d = function (s) { return (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)); };
+    var lines = ['[묵는 중 예약 확인] 입실일이 지난 예약 ' + look.length + '건이 에어비앤비 달력에서 사라졌습니다 — 앱에는 아직 살아 있습니다'];
+    look.slice(0, 20).forEach(function (x) { lines.push('  · ' + x.h + ' ' + x.room + '호 ' + d(x.ci) + '~' + d(x.co) + (x.name ? ' ' + x.name : '') + ' (' + x.r + '행)'); });
+    lines.push('→ 노쇼·중도 취소일 수 있습니다. 에어비앤비에서 확인해 주세요. 묵고 있을 수 있어 앱이 자동으로 취소하지 않습니다.');
+    lines.push('→ 취소가 맞으면 예약검색에서 취소해 주세요. 청소배정도 함께 정리됩니다.');
+    if (!allOk) lines.push('→ 읽지 못한 달력이 있습니다. 다른 호실로 옮긴 손님이면 그대로 두셔도 됩니다.');   // 달력 하나가 늘 막혀 있어도 알림은 나가게
+    inboxSheet_().appendRow([newId_(), Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'),
+      '알림', SYNC_INBOX_NUM_, lines.join('\n'), look.length === 1 ? look[0].h : '', look.length === 1 ? look[0].room : '', '', '', '묵는 중 예약 확인']);
+    codeLog_('자동', '', '', '묵는 중인데 달력에서 사라진 예약 알림 ' + look.length + '건: ' + look.map(function (x) { return x.h + ' ' + x.room + ' ' + x.ci; }).join(' / '));
+  }
+  p.setProperty('GONE_STAY_', said.concat(look.map(function (x) { return x.code; })).join(','));   // 예약마다 한 번만 알림
+  return look.length;
+}
 // 달력연결 '본인달력 (Y)'인 에어비앤비 달력에 들어 있는 예약을 본인계정으로 맞춥니다 (codeTick, 1시간).
 // 2026-12-19 써밋베이 705호 유진 김: 메일이 달력보다 먼저 예약을 등록하면 본인계정 체크 없이 판매·입금이 일반 매출로 들어갔습니다.
 // 달력 확인(syncAirbnb_)은 체크만 하고 금액은 옮기지 않으므로, 여기서 예약코드로 달력과 맞춰 체크와 금액을 함께 고칩니다.
@@ -7035,7 +7093,7 @@ function notiReg_(ctx, it, at) {
 // 한 번만 해 둘 일: ① script.google.com/home/usersettings → 「Google Apps Script API」 사용 켜기
 //                  ② 프로젝트 설정 → appsscript.json 표시 → oauthScopes 넣기   ③ codeSetup() 한 번 실행
 // 끈 상태로 두려면 스크립트 속성 CODE_AUTO = N. 되돌리려면 codeRollback() (최근 백업으로).
-var CODE_VER = '2027-01-01.5b1d27fc';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
+var CODE_VER = '2027-01-01.c6e24a91';   // 서버 코드 버전 — 올릴 때마다 바뀜 (이 값이 다르면 업데이트)
 var CODE_URL_ = 'https://beautifulsokcho.github.io/pms/code.gs.txt';
 var CODE_RE_ = /var CODE_VER = '(\d{4}-\d\d-\d\d[^']*)';/;   // 코드 안의 버전 표시 찾기
 
@@ -7053,6 +7111,7 @@ function codeTick() {
   try { rngGuard_(); } catch (e) { }    // 다른 시트를 '몇 행까지만' 보는 수식의 끝 행을 시트 크기까지 늘림
   try { randSweep_(); } catch (e) { codeLog_('자동', '', '', '랜덤배정 확인 실패: ' + (e && e.message || e)); }   // 랜덤배정 예약 → 추천 호실·안내 수정 알림
   try { goneSweep_(); } catch (e) { codeLog_('자동', '', '', '달력 사라짐 자동 취소 실패: ' + (e && e.message || e)); }   // 달력 확인이 옛 코드로 돌아도 자동 취소는 여기서
+  try { goneStay_(); } catch (e) { codeLog_('자동', '', '', '묵는 중 예약 확인 실패: ' + (e && e.message || e)); }   // 입실 뒤 취소된 예약 (노쇼 등)
   try { ensureSchema_(); petSweep_(); } catch (e) { codeLog_('자동', '', '', '반려견 요금 맞추기 실패: ' + (e && e.message || e)); }   // 체크된 예약의 판매금액
   try { ownCalSweep_(); } catch (e) { codeLog_('자동', '', '', '본인달력 확인 실패: ' + (e && e.message || e)); }   // 본인달력에 있는 예약 → 본인계정
   try { cwStale_(); } catch (e) { codeLog_('자동', '', '', '바뀐 예약의 청소배정 정리 실패: ' + (e && e.message || e)); }   // 퇴실일·호실이 바뀌어 옛 날짜에 남은 청소배정
