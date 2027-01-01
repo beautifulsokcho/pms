@@ -575,7 +575,7 @@ body.wide{--pw:min(2600px,100%)}
 <div id="toast" class="toast" hidden></div>
 
 <script>var DEMO=null;/*DEMO_DATA*/</script>
-<script>var APP_VER='2026-12-31d';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
+<script>var APP_VER='2027-01-01a';   // 화면 버전 (업데이트할 때마다 바뀜) — 아래 감시: 10초 안에 앱이 시작되지 않으면 원인 안내
 setTimeout(function(){if(window.__booted)return;var st=document.getElementById('status');if(st)st.textContent='화면 오류';
   var d=document.createElement('div');d.style.cssText='margin:16px;padding:16px;border:2px solid #d33;border-radius:10px;background:#fff;color:#111;font-size:15px;line-height:1.6';
   d.innerHTML='<b>앱 화면을 시작하지 못했습니다.</b><br>관리자: Apps Script의 <b>Index.html</b>에 최신 파일 <b>전체</b>를 붙여넣었는지 확인하고, 배포 관리 → 연필 → 「새 버전」으로 다시 배포해 주세요.<br><small>화면 버전 '+APP_VER+'</small>';
@@ -2887,6 +2887,11 @@ function cleanDay(v){return String(v[R.cmove]||'')||v[R.co]}   // 청소를 하�
 function cleanAway(d,h){   // 그날 퇴실이지만 다른 날로 넘긴 청소 (원래 날짜 화면에 안내로 보여 줌)
   return rows('예약').filter(function(r){var v=r.v;return !v[R.cancel]&&!isSubst(v)&&(!h||v[R.hotel]===h)&&v[R.co]===d&&v[R.noClean]!=='Y'&&String(v[R.cmove]||'')&&String(v[R.cmove])!==d});
 }
+// 고른 날에 걸쳐 같은 호실에 살아 있는 예약이 둘 이상 겹친 곳 — 청소 목록은 퇴실로, 칩·현황판은 재실로 세어 개수가 달라집니다 (2027-01-01 533호)
+function cleanDup(d,h){var m=resByRoom(),out=[];Object.keys(m).forEach(function(k){if(h&&k.split('|')[0]!==h)return;var l=m[k];
+  for(var i=0;i<l.length;i++)for(var j=i+1;j<l.length;j++){var a=l[i].v,b=l[j].v,s=a[R.ci]>b[R.ci]?a[R.ci]:b[R.ci],e=a[R.co]<b[R.co]?a[R.co]:b[R.co];
+    if(s<e&&s<=d&&d<=e)out.push({k:k,h:a[R.hotel],room:String(a[R.room]),a:a,b:b})}});
+  return out.sort(function(x,y){return x.room.localeCompare(y.room,'ko',{numeric:true})})}
 function cleanTasks(){
   var d=$('#cDate').value,h=$('#cHotel').value;
   var res=rows('예약').filter(function(r){return !r.v[R.cancel]&&!isSubst(r.v)&&(!h||r.v[R.hotel]===h)});
@@ -3008,6 +3013,9 @@ function renderClean(){
   $('#cCount').innerHTML='<span class="kdate">'+md(d)+'</span>'+chips.map(function(c){return '<span class="kc '+c[2]+'">'+c[0]+' <b>'+c[1]+'</b></span>'}).join('')+cWhoLine(ts);
   var nMiss=ts.filter(function(t){return t.miss}).length;
   var missHtml=nMiss?'<div class="awaybox no-print"><span class="aw">⚠ <b>놓친 퇴실 '+nMiss+'실</b> — 퇴실일이 지났는데 청소한 기록이 없습니다. 담당자를 골라 저장하면 <b>'+md(d)+' 청소</b>로 기록됩니다.</span></div>':'';
+  var dup=store('role')==='cleaner'?[]:cleanDup(d,$('#cHotel').value),dupK={};dup.forEach(function(x){dupK[x.k]=1});
+  var dupOne=function(v){return (v[R.name]&&!CMGR?esc(v[R.name])+' ':'')+md(v[R.ci])+'~'+md(v[R.co])};
+  if(dup.length)missHtml+='<div class="awaybox dupbox no-print">'+dup.map(function(x){return '<span class="aw">⚠ <b>예약 겹침 · '+esc(x.h)+' '+esc(x.room)+'호</b> — '+dupOne(x.a)+' / '+dupOne(x.b)+'</span>'}).join('')+'<span class="aw">한쪽이 취소됐거나 호실을 옮긴 예약인지 확인해 주세요. 정리할 때까지 청소 개수가 다르게 보일 수 있습니다.</span></div>';
   var away=cleanAway(d,$('#cHotel').value);
   var awayHtml=away.length?'<div class="awaybox no-print">'+away.map(function(r){return '<span class="aw">'+esc(r.v[R.hotel])+' '+esc(r.v[R.room])+' · '+md(r.v[R.co])+' 퇴실 → <b>'+md(r.v[R.cmove])+' 청소로 이월</b></span>'}).join('')+'</div>':'';
   if(!ts.length){$('#cList').innerHTML=missHtml+awayHtml+'<div class="empty">이 날짜에 퇴실하거나 입실하는 예약이 없습니다.'+(away.length?' (위 이월 건은 넘긴 날짜에 나옵니다)':'')+'</div>';renderSheet();return}
@@ -3017,6 +3025,7 @@ function renderClean(){
     var col=who?cleanerColor(who):'',prep=!o;
     var sec=t.vac?((i===0||!ts[i-1].vac)?'<div class="tsec prep">공실 점검 · '+nVac+'실</div>':''):(i===0&&o?'<div class="tsec">청소 객실 (퇴실 있음) · '+nOut+'실</div>':(prep&&(i===0||ts[i-1].out)?'<div class="tsec prep">입실 준비만 있는 객실 · '+nIn+'실</div>':''));
     return sec+'<div class="task '+t.type+(prep?' prepc':(col?' whoc':''))+'" data-k="'+esc(t.key)+'"'+(prep?(col?' style="border-left-color:'+col+'"':''):(col?' style="background:'+pastel(col)+';color:#111"':''))+'><div class="row"><span class="room">'+esc(t.hotel)+' '+esc(t.room)+'</span><span class="chip '+TYPE[t.type][1]+'">'+TYPE[t.type][0]+'</span>'+
+      (dupK[t.key]?'<span class="chip x">예약 겹침</span>':'')+
       (t.miss?'<span class="chip mv" title="퇴실일이 지났는데 청소한 기록이 없습니다 — 이 날짜로 배정하면 됩니다">'+md(t.miss)+' 퇴실 · 놓침</span>':'')+
       (t.moved&&!t.miss?'<span class="chip mv" title="'+esc(md(t.out[R.co]))+' 퇴실 청소를 넘겨받음">이월 '+md(t.out[R.co])+'</span>':'')+
       (t.st.mv!=null?'<span class="chip mv">'+md(t.st.mv)+'로 이월 <small class="unsv">저장 전</small></span>':'')+
